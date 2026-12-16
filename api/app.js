@@ -1,0 +1,674 @@
+// Aplikasi Belajar (versi publik standalone) - API serverless untuk Vercel.
+// Penyimpanan bersama: Upstash Redis REST (env UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN).
+// Tanpa env itu, dipakai memori sementara HANYA untuk tes lokal (tidak awet, tidak terbagi antar server).
+// Tutor AI: Groq (env GROQ_API_KEY, hanya di server, tidak pernah dikirim ke frontend).
+
+const crypto = require("crypto");
+
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/$/, "");
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || "";
+const USE_UPSTASH = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+const REVEAL_PAUSE_MS = Math.max(1000, Number(process.env.QUIZ_REVEAL_PAUSE_SEC || 10) * 1000);
+
+// ---------- lapisan penyimpanan ----------
+const mem = { kv: new Map(), lists: new Map() };
+
+async function redisPipeline(commands) {
+  const res = await fetch(UPSTASH_URL + "/pipeline", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + UPSTASH_TOKEN, "Content-Type": "application/json" },
+    body: JSON.stringify(commands),
+  });
+  if (!res.ok) throw new Error("Upstash error " + res.status);
+  const data = await res.json();
+  return data.map((d) => d.result);
+}
+
+async function storeGet(key) {
+  if (USE_UPSTASH) {
+    const [v] = await redisPipeline([["GET", key]]);
+    return v ? JSON.parse(v) : null;
+  }
+  return mem.kv.has(key) ? JSON.parse(mem.kv.get(key)) : null;
+}
+async function storeSet(key, value) {
+  if (USE_UPSTASH) await redisPipeline([["SET", key, JSON.stringify(value)]]);
+  else mem.kv.set(key, JSON.stringify(value));
+}
+async function storeDel(key) {
+  if (USE_UPSTASH) await redisPipeline([["DEL", key]]);
+  else { mem.kv.delete(key); mem.lists.delete(key); }
+}
+async function listPush(key, value) {
+  if (USE_UPSTASH) await redisPipeline([["RPUSH", key, JSON.stringify(value)]]);
+  else {
+    if (!mem.lists.has(key)) mem.lists.set(key, []);
+    mem.lists.get(key).push(JSON.stringify(value));
+  }
+}
+async function listRange(key, start, stop) {
+  if (USE_UPSTASH) {
+    const [arr] = await redisPipeline([["LRANGE", key, String(start), String(stop)]]);
+    return (arr || []).map((s) => JSON.parse(s));
+  }
+  const arr = mem.lists.get(key) || [];
+  const s = start < 0 ? Math.max(0, arr.length + start) : start;
+  const e = stop < 0 ? arr.length + stop : Math.min(stop, arr.length - 1);
+  return arr.slice(s, e + 1).map((x) => JSON.parse(x));
+}
+async function listPopAll(key) {
+  if (USE_UPSTASH) {
+    const [arr] = await redisPipeline([["LPOP", key, "100"]]);
+    if (!arr) return [];
+    return (Array.isArray(arr) ? arr : [arr]).map((s) => JSON.parse(s));
+  }
+  const arr = mem.lists.get(key) || [];
+  mem.lists.set(key, []);
+  return arr.map((x) => JSON.parse(x));
+}
+async function storeGetMany(keys) {
+  if (!keys.length) return [];
+  if (USE_UPSTASH) {
+    const results = await redisPipeline(keys.map((k) => ["GET", k]));
+    return results.map((v) => (v ? JSON.parse(v) : null));
+  }
+  return keys.map((k) => (mem.kv.has(k) ? JSON.parse(mem.kv.get(k)) : null));
+}
+
+// ---------- util ----------
+const now = () => Date.now();
+const uid = () => crypto.randomBytes(9).toString("hex");
+function roomCode() {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let c = "";
+  for (let i = 0; i < 6; i++) c += chars[crypto.randomInt(chars.length)];
+  return c;
+}
+const clean = (s, max) => String(s == null ? "" : s).trim().slice(0, max || 500);
+function fail(res, status, message) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify({ ok: false, error: message }));
+}
+function ok(res, data) {
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(Object.assign({ ok: true }, data)));
+}
+
+const roomKey = (code) => "ab:room:" + code;
+const partKey = (code, pid) => "ab:part:" + code + ":" + pid;
+const msgsKey = (code) => "ab:msgs:" + code;
+const quizKey = (code) => "ab:quiz:" + code;
+const progKey = (code, quizId, pid) => "ab:qprog:" + code + ":" + quizId + ":" + pid;
+const reactKey = (code, msgId) => "ab:react:" + code + ":" + msgId;
+const sigKey = (code, pid) => "ab:sig:" + code + ":" + pid;
+
+async function getRoomMeta(code) {
+  return storeGet(roomKey(code));
+}
+async function getParticipants(room) {
+  const parts = await storeGetMany(room.participantIds.map((pid) => partKey(room.code, pid)));
+  return parts.filter(Boolean);
+}
+async function requireMember(code, pid) {
+  const room = await getRoomMeta(code);
+  if (!room) throw { status: 404, message: "Ruang tidak ditemukan. Cek lagi kode undangannya." };
+  if (!room.participantIds.includes(pid)) throw { status: 403, message: "Kamu belum gabung ruang ini." };
+  return room;
+}
+async function touchParticipant(code, pid, patch) {
+  const p = await storeGet(partKey(code, pid));
+  if (!p) return null;
+  Object.assign(p, patch || {}, { lastSeen: now() });
+  await storeSet(partKey(code, pid), p);
+  return p;
+}
+async function appendMessage(code, msg) {
+  const m = Object.assign({ id: uid(), at: now() }, msg);
+  await listPush(msgsKey(code), m);
+  return m;
+}
+
+// ---------- Groq ----------
+async function askGroq(systemPrompt, userPrompt) {
+  const key = process.env.GROQ_API_KEY || "";
+  if (!key) {
+    throw {
+      status: 503,
+      message:
+        "Tutor AI belum aktif: GROQ_API_KEY belum diisi di Environment Variables Vercel. Isi dulu kuncinya di Vercel (jangan kirim lewat chat), lalu deploy ulang.",
+    };
+  }
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      temperature: 0.6,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => "");
+    throw { status: 502, message: "Groq menolak permintaan (" + res.status + "). " + t.slice(0, 200) };
+  }
+  const data = await res.json();
+  return (data.choices && data.choices[0] && data.choices[0].message.content) || "";
+}
+
+const MODE_PROMPT = {
+  jelaskan: "Jelaskan materi dengan bahasa sederhana, pakai contoh sehari-hari, dan akhiri dengan rangkuman 1-2 kalimat.",
+  pr: "Bantu PR langkah demi langkah. Jangan langsung kasih jawaban akhir di awal; tuntun satu langkah, jelaskan alasannya, baru sampai jawaban akhir.",
+  kuis: "Buat kuis 5 soal pilihan ganda (A-D) tentang topik ini. Tulis semua soal dulu, kunci jawaban + pembahasan singkat taruh paling bawah terpisah.",
+  latihan: "Buat 5 soal latihan bertingkat dari mudah ke sulit, lalu pembahasannya di bawah.",
+  rangkum: "Rangkum materi/teks ini jadi poin-poin penting yang gampang dihafal.",
+  flashcard: "Buat flashcard format 'Tanya: ...' lalu 'Jawab: ...' untuk tiap kartu, 8 kartu.",
+};
+
+// ---------- kuis ----------
+function sanitizeQuestions(raw) {
+  if (!Array.isArray(raw)) throw { status: 400, message: "Soal kuis tidak valid." };
+  const qs = raw.slice(0, 20).map((q) => {
+    const options = (Array.isArray(q.options) ? q.options : []).slice(0, 4).map((o) => clean(o, 200));
+    while (options.length < 4) options.push("");
+    const correct = Math.min(3, Math.max(0, Number(q.correct) || 0));
+    return {
+      text: clean(q.text, 600),
+      options,
+      correct,
+      explanation: clean(q.explanation, 600),
+    };
+  }).filter((q) => q.text && q.options.every(Boolean));
+  if (!qs.length) throw { status: 400, message: "Isi minimal 1 soal lengkap dengan 4 pilihan jawaban." };
+  // pilihan kembar bikin bingung
+  for (const q of qs) {
+    const set = new Set(q.options.map((o) => o.toLowerCase()));
+    if (set.size !== 4) throw { status: 400, message: "Ada pilihan jawaban yang sama persis di soal: " + q.text.slice(0, 60) };
+  }
+  return qs;
+}
+
+async function quizProgressList(room, quiz) {
+  const progs = await storeGetMany(room.participantIds.map((pid) => progKey(room.code, quiz.id, pid)));
+  return room.participantIds.map((pid, i) => progs[i] || { pid, answers: {}, total: 0 });
+}
+
+function leaderboard(room, participants, progs, quiz) {
+  const nameOf = {};
+  participants.forEach((p) => (nameOf[p.id] = p.name));
+  const rows = progs
+    .filter((pr) => Object.keys(pr.answers || {}).length > 0 || quiz.phase !== "lobby")
+    .map((pr) => {
+      const lastQ = quiz.phase === "reveal" || quiz.phase === "finished" ? quiz.current : quiz.current - 1;
+      const lastAns = lastQ >= 0 ? (pr.answers || {})[lastQ] : null;
+      return {
+        pid: pr.pid,
+        name: nameOf[pr.pid] || "Anggota",
+        total: pr.total || 0,
+        lastPoints: lastAns ? lastAns.points : null,
+        answeredCount: Object.keys(pr.answers || {}).length,
+      };
+    })
+    .sort((a, b) => b.total - a.total);
+  rows.forEach((r, i) => (r.rank = i + 1));
+  return rows;
+}
+
+// Transisi otomatis kuis Live berdasarkan waktu server (dipanggil tiap polling).
+async function tickQuiz(room) {
+  let quiz = await storeGet(quizKey(room.code));
+  if (!quiz || quiz.mode !== "live") return quiz;
+  let changed = false;
+  let guard = 0;
+  while (guard++ < 50) {
+    const t = now();
+    if (quiz.phase === "question" && t >= quiz.questionStartedAt + quiz.timerSec * 1000) {
+      quiz.phase = "reveal";
+      quiz.revealAt = quiz.questionStartedAt + quiz.timerSec * 1000;
+      changed = true;
+      continue;
+    }
+    if (quiz.phase === "reveal" && t >= quiz.revealAt + REVEAL_PAUSE_MS) {
+      if (quiz.current + 1 >= quiz.questions.length) {
+        quiz.phase = "finished";
+        quiz.finishedAt = t;
+        changed = true;
+        if (!quiz.announced) {
+          quiz.announced = true;
+          const participants = await getParticipants(room);
+          const progs = await quizProgressList(room, quiz);
+          const board = leaderboard(room, participants, progs, quiz);
+          const winner = board[0];
+          await appendMessage(room.code, {
+            type: "system",
+            senderId: "system",
+            senderName: "Kuis",
+            text: winner
+              ? "Kuis selesai. Juara 1: " + winner.name + " (" + winner.total + " poin). Selamat!"
+              : "Kuis selesai.",
+          });
+        }
+      } else {
+        quiz.current += 1;
+        quiz.phase = "question";
+        quiz.questionStartedAt = quiz.revealAt + REVEAL_PAUSE_MS;
+        changed = true;
+        continue;
+      }
+    }
+    break;
+  }
+  if (changed) await storeSet(quizKey(room.code), quiz);
+  return quiz;
+}
+
+function publicQuiz(quiz, myProg, board) {
+  if (!quiz) return null;
+  const base = {
+    id: quiz.id,
+    mode: quiz.mode,
+    source: quiz.source,
+    subject: quiz.subject,
+    topic: quiz.topic,
+    hostId: quiz.hostId,
+    hostName: quiz.hostName,
+    timerSec: quiz.timerSec,
+    phase: quiz.phase,
+    current: quiz.current,
+    questionCount: quiz.questions.length,
+    questionStartedAt: quiz.questionStartedAt || null,
+    revealAt: quiz.revealAt || null,
+    revealPauseMs: REVEAL_PAUSE_MS,
+    serverNow: now(),
+    leaderboard: board,
+    myAnswers: myProg ? myProg.answers : {},
+  };
+  if (quiz.mode === "santai") {
+    // kunci hanya untuk soal yang sudah dijawab sendiri (atau kuis selesai)
+    base.questions = quiz.questions.map((q, i) => {
+      const answered = myProg && myProg.answers[i];
+      const show = answered || quiz.phase === "finished";
+      return {
+        text: q.text,
+        options: q.options,
+        correct: show ? q.correct : null,
+        explanation: show ? q.explanation : "",
+      };
+    });
+  } else if (quiz.phase === "question" || quiz.phase === "reveal") {
+    const q = quiz.questions[quiz.current];
+    const show = quiz.phase === "reveal";
+    base.question = {
+      text: q.text,
+      options: q.options,
+      correct: show ? q.correct : null,
+      explanation: show ? q.explanation : "",
+    };
+  } else if (quiz.phase === "finished") {
+    base.questions = quiz.questions.map((q) => ({
+      text: q.text, options: q.options, correct: q.correct, explanation: q.explanation,
+    }));
+  }
+  return base;
+}
+
+// ---------- handler utama ----------
+async function handle(body) {
+  const action = body.action;
+
+  if (action === "config") {
+    return {
+      storage: USE_UPSTASH ? "upstash" : "memory",
+      aiConfigured: Boolean(process.env.GROQ_API_KEY),
+    };
+  }
+
+  if (action === "tutor") {
+    const subject = clean(body.subject, 60) || "Umum";
+    const level = clean(body.level, 30) || "SMA";
+    const mode = MODE_PROMPT[body.mode] ? body.mode : "jelaskan";
+    const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+    const histText = history
+      .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") + clean(h.text, 1500))
+      .join("\n");
+    const system =
+      "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
+      ", pelajaran " + subject + ". Jawab jelas, ramah, tidak bertele-tele. " + MODE_PROMPT[mode];
+    const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
+    if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
+    const reply = await askGroq(system, user);
+    return { reply };
+  }
+
+  if (action === "createRoom") {
+    let code = roomCode();
+    for (let i = 0; i < 5 && (await getRoomMeta(code)); i++) code = roomCode();
+    const pid = uid();
+    const name = clean(body.displayName, 40) || "Anggota";
+    const room = {
+      code,
+      name: clean(body.name, 80) || "Grup belajar",
+      subject: clean(body.subject, 60) || "Umum",
+      task: clean(body.task, 300),
+      creatorId: pid,
+      participantIds: [pid],
+      pinned: [],
+      createdAt: now(),
+    };
+    await storeSet(roomKey(code), room);
+    await storeSet(partKey(code, pid), {
+      id: pid, name, joinedAt: now(), lastSeen: now(), inCall: false, muted: true, voiceMode: "Normal",
+    });
+    await appendMessage(code, {
+      type: "system", senderId: "system", senderName: "Sistem",
+      text: name + " membuat ruang ini. Kode undangan: " + code,
+    });
+    return { code, pid, room };
+  }
+
+  if (action === "joinRoom") {
+    const code = clean(body.code, 10).toUpperCase();
+    const room = await getRoomMeta(code);
+    if (!room) throw { status: 404, message: "Kode ruang tidak ditemukan. Cek lagi kodenya." };
+    // anggota tidak dibatasi; nama kembar diberi nomor
+    const participants = await getParticipants(room);
+    let name = clean(body.displayName, 40) || "Anggota";
+    const names = new Set(participants.map((p) => p.name.toLowerCase()));
+    if (names.has(name.toLowerCase())) {
+      let n = 2;
+      while (names.has((name + " " + n).toLowerCase())) n++;
+      name = name + " " + n;
+    }
+    const pid = uid();
+    room.participantIds.push(pid);
+    await storeSet(roomKey(code), room);
+    await storeSet(partKey(code, pid), {
+      id: pid, name, joinedAt: now(), lastSeen: now(), inCall: false, muted: true, voiceMode: "Normal",
+    });
+    await appendMessage(code, {
+      type: "system", senderId: "system", senderName: "Sistem", text: name + " gabung ruang.",
+    });
+    return { code, pid, name, room };
+  }
+
+  // semua aksi di bawah butuh anggota ruang
+  const code = clean(body.code, 10).toUpperCase();
+  const pid = clean(body.pid, 60);
+  const room = await requireMember(code, pid);
+
+  if (action === "getRoom") {
+    await touchParticipant(code, pid);
+    const quiz = await tickQuiz(room); // duluan, biar pengumuman pemenang langsung ikut terkirim
+    const participants = await getParticipants(room);
+    const messages = await listRange(msgsKey(code), -120, -1);
+    const reactionsArr = await storeGetMany(messages.map((m) => reactKey(code, m.id)));
+    const reactions = {};
+    messages.forEach((m, i) => { if (reactionsArr[i]) reactions[m.id] = reactionsArr[i]; });
+    let quizPublic = null;
+    if (quiz) {
+      const progs = await quizProgressList(room, quiz);
+      const myProg = progs.find((p) => p.pid === pid);
+      quizPublic = publicQuiz(quiz, myProg, leaderboard(room, participants, progs, quiz));
+      // siapa saja yang sudah jawab soal berjalan (buat avatar di lobi/soal)
+      quizPublic.answeredPids = progs
+        .filter((p) => p.answers && p.answers[quiz.current])
+        .map((p) => p.pid);
+    }
+    return {
+      room,
+      participants: participants.map((p) => Object.assign({}, p, { online: now() - p.lastSeen < 15000 })),
+      messages,
+      reactions,
+      quiz: quizPublic,
+      serverNow: now(),
+    };
+  }
+
+  if (action === "sendMessage") {
+    const me = await touchParticipant(code, pid);
+    const text = clean(body.text, 2000);
+    const image = typeof body.image === "string" && body.image.startsWith("data:image/") && body.image.length < 900000
+      ? body.image : null;
+    if (!text && !image) throw { status: 400, message: "Pesan kosong." };
+    const msg = await appendMessage(code, {
+      type: image ? "image" : "text",
+      senderId: pid, senderName: me.name, text, image,
+    });
+    let tutorMsg = null;
+    if (body.askTutor) {
+      const recent = await listRange(msgsKey(code), -15, -1);
+      const context = recent
+        .filter((m) => m.type === "text")
+        .map((m) => m.senderName + ": " + m.text)
+        .join("\n");
+      const system =
+        "Kamu Tutor AI di grup diskusi belajar berbahasa Indonesia. Pelajaran grup: " + room.subject +
+        ". Materi/tugas yang dibahas: " + (room.task || "-") +
+        ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup.";
+      const reply = await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text);
+      tutorMsg = await appendMessage(code, {
+        type: "tutor", senderId: "tutor", senderName: "Tutor AI", text: reply,
+      });
+    }
+    return { message: msg, tutorMessage: tutorMsg };
+  }
+
+  if (action === "togglePin") {
+    const msgId = clean(body.msgId, 60);
+    room.pinned = room.pinned.includes(msgId)
+      ? room.pinned.filter((x) => x !== msgId)
+      : room.pinned.concat(msgId).slice(-20);
+    await storeSet(roomKey(code), room);
+    return { pinned: room.pinned };
+  }
+
+  if (action === "toggleReaction") {
+    const msgId = clean(body.msgId, 60);
+    const reaction = ["suka", "setuju", "ide"].includes(body.reaction) ? body.reaction : "suka";
+    const cur = (await storeGet(reactKey(code, msgId))) || {};
+    if (cur[pid] === reaction) delete cur[pid];
+    else cur[pid] = reaction;
+    await storeSet(reactKey(code, msgId), cur);
+    return { reactions: cur };
+  }
+
+  if (action === "updateRoom") {
+    room.name = clean(body.name, 80) || room.name;
+    room.subject = clean(body.subject, 60) || room.subject;
+    room.task = clean(body.task, 300);
+    await storeSet(roomKey(code), room);
+    return { room };
+  }
+
+  if (action === "leaveRoom") {
+    const me = await storeGet(partKey(code, pid));
+    room.participantIds = room.participantIds.filter((x) => x !== pid);
+    if (room.creatorId === pid && room.participantIds.length) room.creatorId = room.participantIds[0];
+    await storeSet(roomKey(code), room);
+    await storeDel(partKey(code, pid));
+    if (me) await appendMessage(code, {
+      type: "system", senderId: "system", senderName: "Sistem", text: me.name + " keluar ruang.",
+    });
+    return { left: true };
+  }
+
+  if (action === "deleteRoom") {
+    if (room.creatorId !== pid) throw { status: 403, message: "Hanya pembuat ruang yang bisa menghapus ruang." };
+    await storeDel(roomKey(code));
+    await storeDel(msgsKey(code));
+    await storeDel(quizKey(code));
+    for (const p of room.participantIds) await storeDel(partKey(code, p));
+    return { deleted: true };
+  }
+
+  if (action === "setCall") {
+    const p = await touchParticipant(code, pid, {
+      inCall: Boolean(body.inCall),
+      muted: body.muted !== false,
+      voiceMode: clean(body.voiceMode, 20) || "Normal",
+    });
+    return { participant: p };
+  }
+
+  if (action === "sendSignal") {
+    const to = clean(body.to, 60);
+    if (!room.participantIds.includes(to)) throw { status: 400, message: "Tujuan sinyal tidak ada di ruang." };
+    await listPush(sigKey(code, to), { from: pid, data: body.data, at: now() });
+    return { sent: true };
+  }
+
+  if (action === "pollSignals") {
+    await touchParticipant(code, pid);
+    const signals = await listPopAll(sigKey(code, pid));
+    return { signals };
+  }
+
+  if (action === "createQuiz") {
+    const me = await touchParticipant(code, pid);
+    const mode = body.mode === "santai" ? "santai" : "live";
+    const source = body.source === "ai" ? "ai" : "custom";
+    const timerSec = Math.min(60, Math.max(3, Number(body.timerSec) || 20));
+    let questions;
+    let topic = clean(body.topic, 200) || room.task || room.subject;
+    if (source === "custom") {
+      questions = sanitizeQuestions(body.questions);
+    } else {
+      const count = [3, 5, 10].includes(Number(body.count)) ? Number(body.count) : 5;
+      const recent = await listRange(msgsKey(code), -20, -1);
+      const context = recent.filter((m) => m.type === "text").map((m) => m.senderName + ": " + m.text).join("\n");
+      const system =
+        "Kamu pembuat soal kuis berbahasa Indonesia. Pelajaran: " + room.subject +
+        ". Materi grup: " + (room.task || topic) +
+        ". Buat soal yang mengikuti pelajaran dan materi itu serta obrolan grup. " +
+        "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
+        '[{"text":"soal","options":["A","B","C","D"],"correct":0,"explanation":"pembahasan singkat"}]';
+      const reply = await askGroq(system,
+        "Buat " + count + " soal pilihan ganda tentang: " + topic +
+        "\nObrolan grup terakhir:\n" + context);
+      const match = reply.match(/\[[\s\S]*\]/);
+      if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan soal yang valid. Coba lagi." };
+      questions = sanitizeQuestions(JSON.parse(match[0]));
+    }
+    const quiz = {
+      id: uid(),
+      mode, source,
+      subject: room.subject, // pelajaran kuis selalu sama dengan pelajaran grup
+      topic,
+      hostId: pid, hostName: me.name,
+      timerSec,
+      questions,
+      phase: mode === "live" ? "lobby" : "question",
+      current: 0,
+      questionStartedAt: null,
+      revealAt: null,
+      announced: false,
+      createdAt: now(),
+    };
+    await storeSet(quizKey(code), quiz);
+    await appendMessage(code, {
+      type: "system", senderId: "system", senderName: "Kuis",
+      text: me.name + " membuat kuis " + (mode === "live" ? "Live adu cepat" : "Santai") +
+        " " + room.subject + " (" + questions.length + " soal" +
+        (source === "custom" ? ", soal custom" : ", soal Tutor AI") + "). Buka tab Kuis buat ikut.",
+    });
+    return { quizId: quiz.id };
+  }
+
+  if (action === "startQuiz") {
+    const quiz = await storeGet(quizKey(code));
+    if (!quiz) throw { status: 404, message: "Belum ada kuis." };
+    if (quiz.hostId !== pid) throw { status: 403, message: "Hanya pembawa acara yang bisa memulai kuis." };
+    if (quiz.phase !== "lobby") throw { status: 400, message: "Kuis sudah berjalan." };
+    quiz.phase = "question";
+    quiz.current = 0;
+    quiz.questionStartedAt = now();
+    await storeSet(quizKey(code), quiz);
+    return { started: true };
+  }
+
+  if (action === "answerQuiz") {
+    const quiz = await tickQuiz(room);
+    if (!quiz) throw { status: 404, message: "Belum ada kuis." };
+    const qIndex = Number(body.qIndex);
+    const choice = Math.min(3, Math.max(0, Number(body.choice) || 0));
+    if (!quiz.questions[qIndex]) throw { status: 400, message: "Soal tidak ada." };
+    if (quiz.mode === "live") {
+      if (quiz.phase !== "question" || qIndex !== quiz.current)
+        throw { status: 400, message: "Soal ini belum gilirannya atau waktunya sudah habis." };
+      if (now() >= quiz.questionStartedAt + quiz.timerSec * 1000)
+        throw { status: 400, message: "Waktunya sudah habis, tunggu jawaban dibuka." };
+    } else if (quiz.phase === "finished") {
+      throw { status: 400, message: "Kuis sudah ditutup." };
+    }
+    let prog = (await storeGet(progKey(code, quiz.id, pid))) || { pid, answers: {}, total: 0 };
+    if (prog.answers[qIndex]) throw { status: 400, message: "Jawabanmu sudah terkunci untuk soal ini." };
+    const q = quiz.questions[qIndex];
+    const correct = choice === q.correct;
+    let points = 0;
+    if (correct) {
+      if (quiz.mode === "live") {
+        const elapsed = now() - quiz.questionStartedAt;
+        const speedBonus = Math.round(500 * Math.max(0, 1 - elapsed / (quiz.timerSec * 1000)));
+        let streak = 1;
+        for (let i = qIndex - 1; i >= 0; i--) {
+          if (prog.answers[i] && prog.answers[i].correct) streak++;
+          else break;
+        }
+        points = 500 + speedBonus + Math.min(200, (streak - 1) * 50);
+      } else points = 100;
+    }
+    prog.answers[qIndex] = { choice, correct, points, at: now() };
+    prog.total = Object.values(prog.answers).reduce((s, a) => s + a.points, 0);
+    await storeSet(progKey(code, quiz.id, pid), prog);
+    return { recorded: true, pointsHidden: quiz.mode === "live" };
+  }
+
+  if (action === "closeQuiz") {
+    const quiz = await storeGet(quizKey(code));
+    if (!quiz) throw { status: 404, message: "Belum ada kuis." };
+    if (quiz.hostId !== pid && room.creatorId !== pid)
+      throw { status: 403, message: "Hanya pembuat kuis atau pembuat ruang yang bisa menutup kuis." };
+    quiz.phase = "finished";
+    quiz.finishedAt = now();
+    if (!quiz.announced) {
+      quiz.announced = true;
+      const participants = await getParticipants(room);
+      const progs = await quizProgressList(room, quiz);
+      const board = leaderboard(room, participants, progs, quiz);
+      const winner = board.find((r) => r.answeredCount > 0);
+      await appendMessage(code, {
+        type: "system", senderId: "system", senderName: "Kuis",
+        text: winner
+          ? "Kuis ditutup. Pemenang: " + winner.name + " (" + winner.total + " poin). Selamat!"
+          : "Kuis ditutup.",
+      });
+    }
+    await storeSet(quizKey(code), quiz);
+    return { closed: true };
+  }
+
+  throw { status: 400, message: "Aksi tidak dikenal: " + action };
+}
+
+module.exports = async (req, res) => {
+  if (req.method !== "POST") return fail(res, 405, "Pakai POST.");
+  let body = req.body;
+  if (!body || typeof body !== "object") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    try { body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); }
+    catch { return fail(res, 400, "Body bukan JSON valid."); }
+  }
+  try {
+    const data = await handle(body);
+    ok(res, data);
+  } catch (e) {
+    if (e && e.status) fail(res, e.status, e.message);
+    else fail(res, 500, "Server error: " + (e && e.message ? e.message : String(e)));
+  }
+};
