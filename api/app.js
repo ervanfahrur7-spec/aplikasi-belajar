@@ -140,7 +140,7 @@ async function askGroq(systemPrompt, userPrompt) {
         "Tutor AI belum aktif: GROQ_API_KEY belum diisi di Environment Variables Vercel. Isi dulu kuncinya di Vercel (jangan kirim lewat chat), lalu deploy ulang.",
     };
   }
-  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
