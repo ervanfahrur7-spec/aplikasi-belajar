@@ -131,13 +131,17 @@ async function appendMessage(code, msg) {
 }
 
 // ---------- Groq ----------
-async function askGroq(systemPrompt, userPrompt) {
-  const key = process.env.GROQ_API_KEY || "";
+async function askGroq(systemPrompt, userPrompt, ownKey) {
+  const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
+  if (userKey && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
+    throw { status: 400, message: "Kunci AI sendiri tidak valid. Periksa lagi kunci Groq kamu di menu Kunci AI sendiri." };
+  }
+  const key = userKey || process.env.GROQ_API_KEY || "";
   if (!key) {
     throw {
       status: 503,
       message:
-        "Tutor AI belum aktif: GROQ_API_KEY belum diisi di Environment Variables Vercel. Isi dulu kuncinya di Vercel (jangan kirim lewat chat), lalu deploy ulang.",
+        "Tutor AI belum aktif: masukkan kunci Groq gratis kamu sendiri di menu Kunci AI sendiri.",
     };
   }
   const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
@@ -341,7 +345,7 @@ async function handle(body) {
       ", pelajaran " + subject + ". Jawab jelas, ramah, tidak bertele-tele. " + MODE_PROMPT[mode];
     const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
-    const reply = await askGroq(system, user);
+    const reply = await askGroq(system, user, body.groqKey);
     return { reply };
   }
 
@@ -450,7 +454,7 @@ async function handle(body) {
         "Kamu Tutor AI di grup diskusi belajar berbahasa Indonesia. Pelajaran grup: " + room.subject +
         ". Materi/tugas yang dibahas: " + (room.task || "-") +
         ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup.";
-      const reply = await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text);
+      const reply = await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body.groqKey);
       tutorMsg = await appendMessage(code, {
         type: "tutor", senderId: "tutor", senderName: "Tutor AI", text: reply,
       });
@@ -549,7 +553,7 @@ async function handle(body) {
         '[{"text":"soal","options":["A","B","C","D"],"correct":0,"explanation":"pembahasan singkat"}]';
       const reply = await askGroq(system,
         "Buat " + count + " soal pilihan ganda tentang: " + topic +
-        "\nObrolan grup terakhir:\n" + context);
+        "\nObrolan grup terakhir:\n" + context, body.groqKey);
       const match = reply.match(/\[[\s\S]*\]/);
       if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan soal yang valid. Coba lagi." };
       questions = sanitizeQuestions(JSON.parse(match[0]));
