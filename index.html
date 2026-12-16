@@ -106,6 +106,21 @@
 
   <!-- CHAT TUTOR -->
   <section id="view-tutor">
+    <div class="card">
+      <div class="row" style="align-items:center">
+        <div><strong>Kunci AI sendiri</strong><div class="muted" id="ownKeyStatus"></div></div>
+        <button onclick="toggleOwnKey()">Atur kunci</button>
+      </div>
+      <div id="ownKeyForm" class="hidden">
+        <p class="muted">Pakai kuota Groq gratis kamu sendiri, biar nggak berbagi kuota sama pemakai lain. Buat kunci gratis di <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>, lalu tempel di sini. Kunci tersimpan cuma di perangkat ini dan tidak dibagikan ke anggota grup.</p>
+        <label>Kunci Groq kamu</label>
+        <input id="ownKeyInput" type="password" autocomplete="off" placeholder="gsk_...">
+        <div class="row" style="margin-top:8px">
+          <button class="primary" onclick="saveOwnKey()">Simpan kunci</button>
+          <button onclick="deleteOwnKey()">Hapus kunci</button>
+        </div>
+      </div>
+    </div>
     <div class="row">
       <div><label>Pelajaran</label>
         <select id="tutorSubject">
@@ -272,11 +287,37 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
+function ownGroqKey() { return store.get("ab_groq_key", ""); }
+function renderOwnKey() {
+  const has = Boolean(ownGroqKey());
+  $("ownKeyStatus").textContent = has
+    ? "Aktif: Tutor AI pakai kuota kamu sendiri di perangkat ini."
+    : "Belum diisi: Tutor AI pakai kuota bersama pemilik aplikasi.";
+  $("ownKeyInput").value = "";
+  $("ownKeyInput").placeholder = has ? "Kunci tersimpan (tempel baru buat ganti)" : "gsk_...";
+}
+function toggleOwnKey() { $("ownKeyForm").classList.toggle("hidden"); renderOwnKey(); }
+function saveOwnKey() {
+  const key = $("ownKeyInput").value.trim();
+  if (!/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key)) { alert("Kuncinya tidak valid. Tempel kunci Groq yang awalnya gsk_ ya."); return; }
+  store.set("ab_groq_key", key);
+  renderOwnKey();
+  alert("Kunci tersimpan di perangkat ini. Tutor AI sekarang pakai kuota kamu sendiri.");
+}
+function deleteOwnKey() {
+  try { localStorage.removeItem("ab_groq_key"); } catch {}
+  renderOwnKey();
+  alert("Kunci dihapus dari perangkat ini.");
+}
+
 async function api(action, data) {
+  const payload = Object.assign({ action }, data || {});
+  if (["tutor", "sendMessage", "createQuiz"].includes(action) && ownGroqKey())
+    payload.groqKey = ownGroqKey();
   const res = await fetch("/api/app", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(Object.assign({ action }, data || {})),
+    body: JSON.stringify(payload),
   });
   const json = await res.json().catch(() => ({}));
   if (!json.ok) throw new Error(json.error || ("Error " + res.status));
@@ -302,6 +343,7 @@ function showView(view) {
   if (view === "diskusi") renderMyRooms();
 }
 showView("tutor");
+renderOwnKey();
 
 // banner konfigurasi
 api("config").then((cfg) => {
