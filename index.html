@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aplikasi Belajar</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#fff; color:#111; }
+  body.warna { background:#eef2ff; color:#1e1b4b; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px; border-bottom:1px solid #ddd; flex-wrap:wrap; }
+  body.warna header { background:#4f46e5; color:#fff; border-bottom:none; }
+  header h1 { font-size:18px; margin:0; }
+  .toggle { font-size:13px; }
+  .toggle button { padding:5px 10px; }
+  nav.main { display:flex; gap:6px; padding:8px 14px; border-bottom:1px solid #ddd; flex-wrap:wrap; }
+  nav.main button { flex:1; min-width:70px; padding:10px 6px; font-size:15px; }
+  main { max-width:860px; margin:0 auto; padding:14px; }
+  button { font:inherit; background:#fff; color:#111; border:1px solid #999; border-radius:6px; padding:8px 12px; cursor:pointer; }
+  button:hover { background:#f2f2f2; }
+  button.primary { background:#111; color:#fff; border-color:#111; }
+  body.warna button.primary { background:#4f46e5; border-color:#4f46e5; }
+  button.aktif { background:#111; color:#fff; }
+  body.warna button.aktif { background:#4f46e5; color:#fff; border-color:#4f46e5; }
+  button:disabled { opacity:.45; cursor:default; }
+  input, select, textarea { font:inherit; width:100%; padding:9px; border:1px solid #999; border-radius:6px; background:#fff; color:#111; }
+  label { display:block; font-size:13px; margin:10px 0 4px; color:#333; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:120px; }
+  .banner { border:1px solid #b45309; background:#fffbeb; color:#78350f; padding:10px 12px; border-radius:6px; margin-bottom:12px; font-size:14px; }
+  .card { border:1px solid #ddd; border-radius:8px; padding:12px; margin-bottom:12px; background:#fff; }
+  body.warna .card { border:none; box-shadow:0 1px 4px rgba(0,0,0,.15); }
+  .muted { color:#666; font-size:13px; }
+  .hidden { display:none !important; }
+  .chatlog { display:flex; flex-direction:column; gap:8px; margin:12px 0; }
+  .msg { border:1px solid #ddd; border-radius:8px; padding:9px 11px; max-width:92%; white-space:pre-wrap; word-wrap:break-word; background:#fff; }
+  .msg.me { align-self:flex-end; background:#f3f4f6; }
+  body.warna .msg.me { background:#e0e7ff; }
+  .msg.tutor { align-self:flex-start; border-color:#111; }
+  .msg.system { align-self:center; border:none; color:#666; font-size:13px; text-align:center; background:transparent; }
+  .msg .who { font-size:12px; color:#666; margin-bottom:3px; }
+  .msg img { max-width:100%; border-radius:6px; display:block; }
+  .msg .aksi { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
+  .msg .aksi button { padding:3px 8px; font-size:12px; }
+  .composer { display:flex; gap:8px; align-items:flex-end; }
+  .composer textarea { flex:1; }
+  .tabs { display:flex; gap:6px; margin:10px 0; }
+  .tabs button { flex:1; padding:11px 4px; font-size:15px; }
+  .member { display:flex; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid #eee; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#bbb; margin-right:6px; }
+  .dot.on { background:#16a34a; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0; }
+  .tile { color:#fff; border:none; border-radius:8px; padding:20px 12px; font-size:17px; text-align:left; min-height:84px; }
+  .tile .bentuk { font-size:22px; margin-right:8px; }
+  .tile.merah { background:#dc2626; } .tile.biru { background:#2563eb; }
+  .tile.kuning { background:#ca8a04; } .tile.hijau { background:#16a34a; }
+  .tile.benar { outline:4px solid #111; }
+  .tile.salah { opacity:.35; }
+  .timerbar { height:10px; background:#e5e7eb; border-radius:5px; overflow:hidden; margin:8px 0; }
+  .timerbar > div { height:100%; background:#111; transition:width .25s linear; }
+  body.warna .timerbar > div { background:#4f46e5; }
+  table.skor { width:100%; border-collapse:collapse; margin:10px 0; }
+  table.skor td, table.skor th { border-bottom:1px solid #eee; padding:7px 6px; text-align:left; }
+  .podium { display:flex; gap:10px; align-items:flex-end; justify-content:center; margin:16px 0; text-align:center; }
+  .podium .p { border:1px solid #999; border-radius:8px 8px 0 0; padding:10px; min-width:90px; background:#fff; }
+  .podium .p1 { min-height:130px; } .podium .p2 { min-height:100px; } .podium .p3 { min-height:80px; }
+  .soalbox { border:1px solid #ddd; border-radius:8px; padding:10px; margin-bottom:10px; }
+  .pilihanrow { display:flex; gap:6px; align-items:center; margin-top:6px; }
+  .pilihanrow button.huruf { width:42px; flex:none; font-weight:bold; }
+  .pilihanrow button.huruf.benar { background:#16a34a; color:#fff; border-color:#16a34a; }
+  video { width:100%; max-height:320px; background:#000; border-radius:8px; }
+  .segmented { display:flex; gap:0; margin:10px 0; }
+  .segmented button { flex:1; border-radius:0; padding:10px 4px; }
+  .segmented button:first-child { border-radius:6px 0 0 6px; }
+  .segmented button:last-child { border-radius:0 6px 6px 0; }
+  h2 { font-size:17px; margin:14px 0 8px; }
+  h3 { font-size:15px; margin:12px 0 6px; }
+  .err { color:#b91c1c; font-size:14px; margin:8px 0; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aplikasi Belajar</h1>
+  <div class="toggle">Tampilan:
+    <button id="btnPolos" onclick="setTampilan('polos')">Polos</button>
+    <button id="btnWarna" onclick="setTampilan('warna')">Warna</button>
+  </div>
+</header>
+<nav class="main">
+  <button data-view="tutor" onclick="showView('tutor')">Chat tutor</button>
+  <button data-view="diskusi" onclick="showView('diskusi')">Diskusi temen</button>
+  <button data-view="jadwal" onclick="showView('jadwal')">Jadwal</button>
+  <button data-view="catatan" onclick="showView('catatan')">Catatan</button>
+</nav>
+<main>
+  <div id="banner" class="banner hidden"></div>
+  <div id="reminder" class="banner hidden"></div>
+
+  <!-- CHAT TUTOR -->
+  <section id="view-tutor">
+    <div class="row">
+      <div><label>Pelajaran</label>
+        <select id="tutorSubject">
+          <option>Umum</option><option>Matematika</option><option>Bahasa Indonesia</option>
+          <option>Bahasa Inggris</option><option>IPA</option><option>IPS</option>
+          <option>Fisika</option><option>Kimia</option><option>Biologi</option>
+          <option>Sejarah</option><option>Informatika</option>
+        </select></div>
+      <div><label>Tingkat</label>
+        <select id="tutorLevel">
+          <option>SD</option><option>SMP</option><option selected>SMA</option>
+          <option>SMK</option><option>Kuliah</option>
+        </select></div>
+      <div><label>Mode</label>
+        <select id="tutorMode">
+          <option value="jelaskan">Jelaskan materi</option>
+          <option value="pr">Bantu PR langkah demi langkah</option>
+          <option value="kuis">Kuis 5 soal</option>
+          <option value="latihan">Latihan soal</option>
+          <option value="rangkum">Rangkum</option>
+          <option value="flashcard">Flashcard</option>
+        </select></div>
+    </div>
+    <div id="tutorLog" class="chatlog"></div>
+    <div class="row" id="tutorFollow" style="margin-bottom:8px"></div>
+    <div class="composer">
+      <textarea id="tutorInput" rows="2" placeholder="Tulis pertanyaan atau materi yang mau dipelajari..."></textarea>
+      <button class="primary" onclick="sendTutor()">Kirim</button>
+    </div>
+    <p class="muted">Contoh: "Jelaskan fotosintesis", "Soal: 3x + 5 = 20, berapa x?", "Rangkum teks ini: ..."</p>
+    <button onclick="clearTutor()">Hapus obrolan</button>
+  </section>
+
+  <!-- DISKUSI: daftar ruang -->
+  <section id="view-diskusi" class="hidden">
+    <div id="roomListWrap">
+      <h2>Diskusi temen</h2>
+      <div class="card">
+        <h3>Buat ruang baru</h3>
+        <label>Nama kamu</label><input id="createName" placeholder="Nama tampilan">
+        <label>Nama ruang</label><input id="createRoomName" placeholder="Mis. Belajar IPA bareng">
+        <div class="row">
+          <div><label>Pelajaran</label>
+            <select id="createSubject">
+              <option>Umum</option><option>Matematika</option><option>Bahasa Indonesia</option>
+              <option>Bahasa Inggris</option><option>IPA</option><option>IPS</option>
+              <option>Fisika</option><option>Kimia</option><option>Biologi</option>
+              <option>Sejarah</option><option>Informatika</option>
+            </select></div>
+          <div><label>Tugas / materi yang dibahas</label><input id="createTask" placeholder="Mis. Fotosintesis bab 3"></div>
+        </div>
+        <p><button class="primary" onclick="createRoom()">Buat ruang</button></p>
+      </div>
+      <div class="card">
+        <h3>Gabung ruang temen</h3>
+        <label>Nama kamu</label><input id="joinName" placeholder="Nama tampilan">
+        <label>Kode undangan (6 karakter)</label><input id="joinCode" placeholder="Mis. AB3K9P" style="text-transform:uppercase">
+        <p><button class="primary" onclick="joinRoom()">Gabung</button></p>
+      </div>
+      <h3>Ruang saya</h3>
+      <div id="myRooms"></div>
+      <div id="diskusiErr" class="err"></div>
+    </div>
+
+    <!-- DISKUSI: di dalam ruang -->
+    <div id="roomWrap" class="hidden">
+      <div class="row" style="align-items:center">
+        <div style="flex:3"><strong id="roomTitle"></strong><div class="muted" id="roomMeta"></div></div>
+        <button onclick="copyCode()">Salin kode</button>
+        <button onclick="closeRoomView()">Kembali</button>
+      </div>
+      <div class="muted" id="roomTask" style="margin-top:4px"></div>
+      <div class="tabs">
+        <button data-tab="chat" onclick="showTab('chat')">Chat</button>
+        <button data-tab="kuis" onclick="showTab('kuis')">Kuis</button>
+        <button data-tab="telpon" onclick="showTab('telpon')">Telpon</button>
+        <button data-tab="anggota" onclick="showTab('anggota')">Anggota</button>
+      </div>
+
+      <div id="tab-chat">
+        <div id="pinnedWrap"></div>
+        <div id="roomLog" class="chatlog"></div>
+        <div class="segmented">
+          <button id="segTemen" onclick="setChatMode(false)">Chat temen</button>
+          <button id="segTutor" onclick="setChatMode(true)">Tanya Tutor AI</button>
+        </div>
+        <div class="composer">
+          <textarea id="roomInput" rows="2" placeholder="Tulis pesan... (awali @tutor buat tanya Tutor AI)"></textarea>
+          <button onclick="dictate('roomInput')" title="Dikte suara">Mic</button>
+          <button class="primary" onclick="sendRoomMessage()">Kirim</button>
+        </div>
+        <div id="roomErr" class="err"></div>
+      </div>
+
+      <div id="tab-kuis" class="hidden"><div id="quizWrap"></div></div>
+
+      <div id="tab-telpon" class="hidden">
+        <div id="callWrap"></div>
+        <div id="callErr" class="err"></div>
+        <div id="remoteVideos"></div>
+        <div id="ownScreenWrap" class="hidden"><h3>Layar kamu</h3><video id="ownScreen" autoplay muted playsinline></video></div>
+      </div>
+
+      <div id="tab-anggota" class="hidden">
+        <h3>Anggota ruang</h3>
+        <input id="memberSearch" placeholder="Cari anggota..." oninput="renderMembers()">
+        <div id="memberList"></div>
+        <h3>Pengaturan ruang</h3>
+        <label>Nama ruang</label><input id="editRoomName">
+        <label>Pelajaran</label><input id="editRoomSubject">
+        <label>Tugas / materi</label><input id="editRoomTask">
+        <p class="row">
+          <button onclick="saveRoomInfo()">Simpan perubahan</button>
+          <button onclick="leaveRoom()">Keluar ruang</button>
+          <button id="btnDeleteRoom" onclick="deleteRoom()">Hapus ruang</button>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- JADWAL -->
+  <section id="view-jadwal" class="hidden">
+    <h2>Jadwal belajar</h2>
+    <p class="muted">Jadwal tersimpan di perangkat ini saja. Pengingat muncul saat aplikasi terbuka.</p>
+    <div class="card">
+      <label>Judul</label><input id="schTitle" placeholder="Mis. Belajar Matematika / Ulangan IPA">
+      <div class="row">
+        <div><label>Jenis</label>
+          <select id="schKind" onchange="schKindChange()">
+            <option value="weekly">Tiap minggu</option>
+            <option value="once">Sekali (tugas/ulangan)</option>
+          </select></div>
+        <div id="schDayWrap"><label>Hari</label>
+          <select id="schDay">
+            <option value="1">Senin</option><option value="2">Selasa</option><option value="3">Rabu</option>
+            <option value="4">Kamis</option><option value="5">Jumat</option><option value="6">Sabtu</option>
+            <option value="0">Minggu</option>
+          </select></div>
+        <div id="schDateWrap" class="hidden"><label>Tanggal</label><input id="schDate" type="date"></div>
+        <div><label>Jam</label><input id="schTime" type="time" value="19:00"></div>
+        <div><label>Ingatkan (menit sebelumnya)</label>
+          <select id="schRemind"><option>0</option><option selected>15</option><option>30</option><option>60</option></select></div>
+      </div>
+      <p><button class="primary" onclick="addSchedule()">Tambah jadwal</button></p>
+    </div>
+    <h3>Hari ini</h3><div id="schToday"></div>
+    <h3>Semua jadwal</h3><div id="schList"></div>
+  </section>
+
+  <!-- CATATAN -->
+  <section id="view-catatan" class="hidden">
+    <h2>Catatan tersimpan</h2>
+    <p class="muted">Catatan tersimpan di perangkat ini saja.</p>
+    <input id="noteSearch" placeholder="Cari catatan..." oninput="renderNotes()">
+    <div id="noteList" style="margin-top:12px"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+async function api(action, data) {
+  const res = await fetch("/api/app", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ action }, data || {})),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!json.ok) throw new Error(json.error || ("Error " + res.status));
+  return json;
+}
+
+// ---------- tampilan ----------
+function setTampilan(mode) {
+  document.body.classList.toggle("warna", mode === "warna");
+  store.set("ab_tampilan", mode);
+  $("btnPolos").classList.toggle("aktif", mode !== "warna");
+  $("btnWarna").classList.toggle("aktif", mode === "warna");
+}
+setTampilan(store.get("ab_tampilan", "polos"));
+
+function showView(view) {
+  ["tutor", "diskusi", "jadwal", "catatan"].forEach((v) =>
+    $("view-" + v).classList.toggle("hidden", v !== view));
+  document.querySelectorAll("nav.main button").forEach((b) =>
+    b.classList.toggle("aktif", b.dataset.view === view));
+  if (view === "jadwal") renderSchedules();
+  if (view === "catatan") renderNotes();
+  if (view === "diskusi") renderMyRooms();
+}
+showView("tutor");
+
+// banner konfigurasi
+api("config").then((cfg) => {
+  const msgs = [];
+  if (cfg.storage !== "upstash")
+    msgs.push("Penyimpanan bersama (Upstash) belum diatur, jadi ruang/kuis/telpon belum bisa dipakai bareng teman. Ikuti PANDUAN-PUBLISH.txt untuk mengisi UPSTASH_REDIS_REST_URL dan UPSTASH_REDIS_REST_TOKEN di Vercel.");
+  if (!cfg.aiConfigured)
+    msgs.push("Tutor AI belum aktif: GROQ_API_KEY belum diisi di Environment Variables Vercel.");
+  if (msgs.length) { $("banner").textContent = msgs.join(" "); $("banner").classList.remove("hidden"); }
+}).catch(() => {});
+
+// ---------- chat tutor ----------
+let tutorHistory = store.get("ab_tutor_history", []);
+function renderTutor() {
+  $("tutorLog").innerHTML = tutorHistory.map((m, i) =>
+    '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
+    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" + esc(m.text) +
+    (m.role !== "user"
+      ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
+        '<button onclick="copyText(' + i + ')">Salin</button></div>'
+      : "") +
+    "</div>").join("");
+  const hasReply = tutorHistory.some((m) => m.role !== "user");
+  $("tutorFollow").innerHTML = hasReply
+    ? '<button onclick="followTutor(\'Jelaskan lagi dengan cara yang lebih simpel\')">Jelaskan lebih simpel</button>' +
+      '<button onclick="followTutor(\'Kasih contoh lain\')">Contoh lain</button>' +
+      '<button onclick="followTutorMode(\'kuis\')">Buat kuis dari materi ini</button>'
+    : "";
+  window.scrollTo(0, document.body.scrollHeight);
+}
+async function sendTutor(textOverride) {
+  const text = (textOverride || $("tutorInput").value).trim();
+  if (!text) return;
+  $("tutorInput").value = "";
+  tutorHistory.push({ role: "user", text });
+  renderTutor();
+  try {
+    const r = await api("tutor", {
+      subject: $("tutorSubject").value, level: $("tutorLevel").value,
+      mode: $("tutorMode").value, message: text,
+      history: tutorHistory.slice(0, -1),
+    });
+    tutorHistory.push({ role: "assistant", text: r.reply });
+  } catch (e) {
+    tutorHistory.push({ role: "assistant", text: "Maaf, ada masalah: " + e.message });
+  }
+  tutorHistory = tutorHistory.slice(-60);
+  store.set("ab_tutor_history", tutorHistory);
+  renderTutor();
+}
+function followTutor(text) { sendTutor(text); }
+function followTutorMode(mode) { $("tutorMode").value = mode; sendTutor("Buat kuis dari materi yang barusan dibahas."); }
+function clearTutor() { tutorHistory = []; store.set("ab_tutor_history", []); renderTutor(); }
+function copyText(i) { navigator.clipboard && navigator.clipboard.writeText(tutorHistory[i].text); }
+function saveNote(i) {
+  const notes = store.get("ab_notes", []);
+  notes.unshift({ id: Date.now(), title: $("tutorSubject").value + " - " + new Date().toLocaleDateString("id-ID"), text: tutorHistory[i].text });
+  store.set("ab_notes", notes);
+  alert("Tersimpan ke catatan.");
+}
+renderTutor();
+
+// ---------- catatan ----------
+function renderNotes() {
+  const q = ($("noteSearch").value || "").toLowerCase();
+  const notes = store.get("ab_notes", []).filter((n) => (n.title + n.text).toLowerCase().includes(q));
+  $("noteList").innerHTML = notes.length
+    ? notes.map((n) =>
+        '<div class="card"><strong>' + esc(n.title) + '</strong><div style="white-space:pre-wrap;margin:8px 0">' +
+        esc(n.text) + '</div><button onclick="deleteNote(' + n.id + ')">Hapus</button></div>').join("")
+    : '<p class="muted">Belum ada catatan. Simpan jawaban Tutor AI pakai tombol "Simpan ke catatan".</p>';
+}
+function deleteNote(id) {
+  store.set("ab_notes", store.get("ab_notes", []).filter((n) => n.id !== id));
+  renderNotes();
+}
+
+// ---------- jadwal ----------
+function schKindChange() {
+  const weekly = $("schKind").value === "weekly";
+  $("schDayWrap").classList.toggle("hidden", !weekly);
+  $("schDateWrap").classList.toggle("hidden", weekly);
+}
+function addSchedule() {
+  const title = $("schTitle").value.trim();
+  if (!title) { alert("Isi judul jadwal dulu."); return; }
+  const list = store.get("ab_schedules", []);
+  list.push({
+    id: Date.now(), title, kind: $("schKind").value,
+    day: Number($("schDay").value), date: $("schDate").value,
+    time: $("schTime").value || "19:00", remind: Number($("schRemind").value),
+    doneDates: [],
+  });
+  store.set("ab_schedules", list);
+  $("schTitle").value = "";
+  renderSchedules();
+}
+const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+function schWhen(s) {
+  return (s.kind === "weekly" ? "Tiap " + DAY_NAMES[s.day] : s.date) + " jam " + s.time;
+}
+function renderSchedules() {
+  const list = store.get("ab_schedules", []);
+  const today = new Date();
+  const todayStr = today.toISOString().slice(0, 10);
+  const isToday = (s) => s.kind === "weekly" ? s.day === today.getDay() : s.date === todayStr;
+  const row = (s) =>
+    '<div class="card"><strong>' + esc(s.title) + '</strong> <span class="muted">' + esc(schWhen(s)) +
+    " - ingatkan " + s.remind + ' menit sebelumnya</span><div class="row" style="margin-top:8px">' +
+    '<button onclick="studyNow(\'' + esc(s.title).replace(/'/g, "") + '\')">Mulai belajar</button>' +
+    '<button onclick="toggleSchDone(' + s.id + ')">' + (s.doneDates.includes(todayStr) ? "Sudah selesai hari ini" : "Tandai selesai") + "</button>" +
+    '<button onclick="deleteSchedule(' + s.id + ')">Hapus</button></div></div>';
+  const todays = list.filter(isToday);
+  $("schToday").innerHTML = todays.length ? todays.map(row).join("") : '<p class="muted">Tidak ada jadwal hari ini.</p>';
+  $("schList").innerHTML = list.length ? list.map(row).join("") : '<p class="muted">Belum ada jadwal.</p>';
+}
+function studyNow(title) {
+  showView("tutor");
+  $("tutorInput").value = "Bantu aku belajar: " + title;
+  sendTutor();
+}
+function toggleSchDone(id) {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const list = store.get("ab_schedules", []);
+  const s = list.find((x) => x.id === id);
+  if (s) {
+    s.doneDates = s.doneDates.includes(todayStr)
+      ? s.doneDates.filter((d) => d !== todayStr) : s.doneDates.concat(todayStr);
+    store.set("ab_schedules", list);
+  }
+  renderSchedules();
+}
+function deleteSchedule(id) {
+  store.set("ab_schedules", store.get("ab_schedules", []).filter((s) => s.id !== id));
+  renderSchedules();
+}
+const reminded = new Set();
+function checkReminders() {
+  const list = store.get("ab_schedules", []);
+  const nowD = new Date();
+  const todayStr = nowD.toISOString().slice(0, 10);
+  for (const s of list) {
+    const isToday = s.kind === "weekly" ? s.day === nowD.getDay() : s.date === todayStr;
+    if (!isToday || s.doneDates.includes(todayStr)) continue;
+    const [h, m] = s.time.split(":").map(Number);
+    const target = new Date(nowD); target.setHours(h, m, 0, 0);
+    const diffMin = (target - nowD) / 60000;
+    const key = s.id + todayStr;
+    if (diffMin <= s.remind && diffMin > -30 && !reminded.has(key)) {
+      reminded.add(key);
+      const text = "Pengingat: " + s.title + " jam " + s.time + ".";
+      $("reminder").textContent = text;
+      $("reminder").classList.remove("hidden");
+      if ("Notification" in window && Notification.permission === "granted") new Notification("Aplikasi Belajar", { body: text });
+    }
+  }
+}
+setInterval(checkReminders, 30000);
+checkReminders();
+if ("Notification" in window && Notification.permission === "default") {
+  document.addEventListener("click", () => Notification.requestPermission(), { once: true });
+}
+// ---------- ruang diskusi ----------
+let myRooms = store.get("ab_my_rooms", []); // [{code,pid,name,roomName}]
+let cur = null; // {code,pid}
+let roomState = null; // hasil getRoom terakhir
+let pollTimer = null;
+let chatAskTutor = false;
+let currentTab = "chat";
+
+function saveMyRooms() { store.set("ab_my_rooms", myRooms); }
+function renderMyRooms() {
+  $("myRooms").innerHTML = myRooms.length
+    ? myRooms.map((r, i) =>
+        '<div class="card"><strong>' + esc(r.roomName || r.code) + '</strong> <span class="muted">kode ' +
+        esc(r.code) + " - sebagai " + esc(r.name) + '</span><div class="row" style="margin-top:8px">' +
+        '<button class="primary" onclick="openRoom(' + i + ')">Buka ruang</button>' +
+        '<button onclick="forgetRoom(' + i + ')">Lupakan</button></div></div>').join("")
+    : '<p class="muted">Belum ada ruang. Buat ruang baru atau gabung pakai kode temen.</p>';
+}
+function forgetRoom(i) { myRooms.splice(i, 1); saveMyRooms(); renderMyRooms(); }
+
+async function createRoom() {
+  $("diskusiErr").textContent = "";
+  try {
+    const r = await api("createRoom", {
+      displayName: $("createName").value, name: $("createRoomName").value,
+      subject: $("createSubject").value, task: $("createTask").value,
+    });
+    myRooms.unshift({ code: r.code, pid: r.pid, name: $("createName").value || "Anggota", roomName: r.room.name });
+    saveMyRooms();
+    openRoom(0);
+  } catch (e) { $("diskusiErr").textContent = e.message; }
+}
+async function joinRoom() {
+  $("diskusiErr").textContent = "";
+  try {
+    const r = await api("joinRoom", { code: $("joinCode").value, displayName: $("joinName").value });
+    myRooms = myRooms.filter((x) => x.code !== r.code);
+    myRooms.unshift({ code: r.code, pid: r.pid, name: r.name, roomName: r.room.name });
+    saveMyRooms();
+    openRoom(0);
+  } catch (e) { $("diskusiErr").textContent = e.message; }
+}
+function openRoom(i) {
+  cur = { code: myRooms[i].code, pid: myRooms[i].pid };
+  $("roomListWrap").classList.add("hidden");
+  $("roomWrap").classList.remove("hidden");
+  showTab("chat");
+  pollRoom();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(pollRoom, 2000);
+}
+function closeRoomView() {
+  leaveCall(false);
+  cur = null; roomState = null;
+  clearInterval(pollTimer);
+  $("roomWrap").classList.add("hidden");
+  $("roomListWrap").classList.remove("hidden");
+  renderMyRooms();
+}
+function copyCode() {
+  if (cur && navigator.clipboard) navigator.clipboard.writeText(cur.code);
+  alert("Kode undangan: " + (cur ? cur.code : "") + " (sudah disalin kalau browser mengizinkan)");
+}
+function showTab(tab) {
+  currentTab = tab;
+  ["chat", "kuis", "telpon", "anggota"].forEach((t) =>
+    $("tab-" + t).classList.toggle("hidden", t !== tab));
+  document.querySelectorAll(".tabs button").forEach((b) =>
+    b.classList.toggle("aktif", b.dataset.tab === tab));
+  if (tab === "kuis") renderQuiz();
+  if (tab === "telpon") renderCall();
+  if (tab === "anggota") renderMembers();
+}
+function setChatMode(ask) {
+  chatAskTutor = ask;
+  $("segTemen").classList.toggle("aktif", !ask);
+  $("segTutor").classList.toggle("aktif", ask);
+}
+setChatMode(false);
+
+async function pollRoom() {
+  if (!cur) return;
+  try {
+    roomState = await api("getRoom", { code: cur.code, pid: cur.pid });
+    renderRoom();
+  } catch (e) {
+    $("roomErr").textContent = e.message;
+  }
+}
+function myParticipant() {
+  return roomState ? roomState.participants.find((p) => p.id === cur.pid) : null;
+}
+function renderRoom() {
+  if (!roomState) return;
+  const room = roomState.room;
+  const online = roomState.participants.filter((p) => p.online).length;
+  const inCall = roomState.participants.filter((p) => p.inCall).length;
+  $("roomTitle").textContent = room.name;
+  $("roomMeta").textContent = room.subject + " - " + room.participantIds.length +
+    " anggota - " + online + " online - kode " + room.code +
+    (inCall ? " - " + inCall + " lagi telponan" : "");
+  $("roomTask").textContent = room.task ? "Tugas yang dibahas: " + room.task : "";
+  // chat
+  const pinned = roomState.messages.filter((m) => room.pinned.includes(m.id));
+  $("pinnedWrap").innerHTML = pinned.length
+    ? '<div class="card"><strong>Pesan dipin</strong>' + pinned.map((m) =>
+        '<div style="white-space:pre-wrap;margin-top:6px">' + esc(m.senderName) + ": " + esc(m.text) + "</div>").join("") + "</div>"
+    : "";
+  const atBottom = window.innerHeight + window.scrollY > document.body.scrollHeight - 200;
+  $("roomLog").innerHTML = roomState.messages.map((m) => {
+    if (m.type === "system")
+      return '<div class="msg system">' + esc(m.text) + "</div>";
+    const reacts = roomState.reactions[m.id] || {};
+    const counts = {};
+    Object.values(reacts).forEach((r) => (counts[r] = (counts[r] || 0) + 1));
+    const reactText = Object.entries(counts).map(([r, n]) => r + " " + n).join(" - ");
+    return '<div class="msg ' + (m.senderId === cur.pid ? "me" : m.type === "tutor" ? "tutor" : "") + '">' +
+      '<div class="who">' + esc(m.senderName) + " - " +
+      new Date(m.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + "</div>" +
+      (m.image ? '<img src="' + m.image + '" alt="gambar dibagikan">' : "") +
+      esc(m.text) +
+      (reactText ? '<div class="muted">' + esc(reactText) + "</div>" : "") +
+      '<div class="aksi">' +
+      '<button onclick="toggleReaction(\'' + m.id + '\',\'suka\')">Suka</button>' +
+      '<button onclick="toggleReaction(\'' + m.id + '\',\'setuju\')">Setuju</button>' +
+      '<button onclick="toggleReaction(\'' + m.id + '\',\'ide\')">Ide</button>' +
+      '<button onclick="togglePin(\'' + m.id + '\')">' + (room.pinned.includes(m.id) ? "Lepas pin" : "Pin") + "</button>" +
+      (m.type === "tutor" ? '<button onclick="speakText(\'' + m.id + '\')">Dengarkan</button>' : "") +
+      "</div></div>";
+  }).join("");
+  if (atBottom && currentTab === "chat") window.scrollTo(0, document.body.scrollHeight);
+  if (currentTab === "anggota") renderMembers();
+  if (currentTab === "kuis") renderQuiz();
+  if (currentTab === "telpon") renderCall();
+  // peserta telpon berubah -> sambungkan peer baru
+  syncCallPeers();
+}
+async function sendRoomMessage(imageData) {
+  let text = $("roomInput").value.trim();
+  let ask = chatAskTutor;
+  if (text.toLowerCase().startsWith("@tutor")) { ask = true; text = text.slice(6).trim(); }
+  if (!text && !imageData) return;
+  $("roomInput").value = "";
+  $("roomErr").textContent = ask ? "Tutor AI lagi mikir..." : "";
+  try {
+    await api("sendMessage", { code: cur.code, pid: cur.pid, text, askTutor: ask, image: imageData || null });
+    $("roomErr").textContent = "";
+    pollRoom();
+  } catch (e) { $("roomErr").textContent = e.message; pollRoom(); }
+}
+async function togglePin(msgId) {
+  try { await api("togglePin", { code: cur.code, pid: cur.pid, msgId }); pollRoom(); } catch (e) { alert(e.message); }
+}
+async function toggleReaction(msgId, reaction) {
+  try { await api("toggleReaction", { code: cur.code, pid: cur.pid, msgId, reaction }); pollRoom(); } catch (e) { alert(e.message); }
+}
+function speakText(msgId) {
+  const m = roomState.messages.find((x) => x.id === msgId);
+  if (m && "speechSynthesis" in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(m.text);
+    u.lang = "id-ID";
+    speechSynthesis.speak(u);
+  }
+}
+function dictate(inputId) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("Browser ini tidak mendukung dikte suara. Coba Chrome."); return; }
+  const rec = new SR();
+  rec.lang = "id-ID";
+  rec.onresult = (e) => { $(inputId).value += e.results[0][0].transcript; };
+  rec.start();
+}
+function renderMembers() {
+  if (!roomState) return;
+  const q = ($("memberSearch").value || "").toLowerCase();
+  const quiz = roomState.quiz;
+  $("memberList").innerHTML = roomState.participants
+    .filter((p) => p.name.toLowerCase().includes(q))
+    .map((p) =>
+      '<div class="member"><span><span class="dot ' + (p.online ? "on" : "") + '"></span>' +
+      esc(p.name) + (p.id === cur.pid ? " (kamu)" : "") +
+      (roomState.room.creatorId === p.id ? " - pembuat ruang" : "") +
+      (quiz && quiz.hostId === p.id ? " - pembawa acara kuis" : "") + "</span>" +
+      '<span class="muted">' + (p.inCall ? "lagi telponan" + (p.muted ? " (mute)" : "") : p.online ? "online" : "offline") + "</span></div>")
+    .join("");
+  if (document.activeElement !== $("editRoomName")) $("editRoomName").value = roomState.room.name;
+  if (document.activeElement !== $("editRoomSubject")) $("editRoomSubject").value = roomState.room.subject;
+  if (document.activeElement !== $("editRoomTask")) $("editRoomTask").value = roomState.room.task || "";
+  $("btnDeleteRoom").classList.toggle("hidden", roomState.room.creatorId !== cur.pid);
+}
+async function saveRoomInfo() {
+  try {
+    await api("updateRoom", {
+      code: cur.code, pid: cur.pid, name: $("editRoomName").value,
+      subject: $("editRoomSubject").value, task: $("editRoomTask").value,
+    });
+    pollRoom();
+  } catch (e) { alert(e.message); }
+}
+async function leaveRoom() {
+  if (!confirm("Keluar dari ruang ini?")) return;
+  try { await api("leaveRoom", { code: cur.code, pid: cur.pid }); } catch {}
+  myRooms = myRooms.filter((r) => r.code !== cur.code);
+  saveMyRooms();
+  closeRoomView();
+}
+async function deleteRoom() {
+  if (!confirm("Hapus ruang ini untuk semua anggota?")) return;
+  try { await api("deleteRoom", { code: cur.code, pid: cur.pid }); } catch (e) { alert(e.message); return; }
+  myRooms = myRooms.filter((r) => r.code !== cur.code);
+  saveMyRooms();
+  closeRoomView();
+}
+$("roomInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendRoomMessage(); }
+});
+$("tutorInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendTutor(); }
+});
+
+// ---------- kuis grup ----------
+const TILES = [
+  { cls: "merah", bentuk: "▲", nama: "Merah" },
+  { cls: "biru", bentuk: "◆", nama: "Biru" },
+  { cls: "kuning", bentuk: "●", nama: "Kuning" },
+  { cls: "hijau", bentuk: "■", nama: "Hijau" },
+];
+let quizForm = { source: "custom", mode: "live", timerSec: 20, count: 5, topic: "",
+  questions: [{ text: "", options: ["", "", "", ""], correct: 0, explanation: "" }] };
+let quizErr = "";
+let lastQuizPhaseKey = "";
+
+function beep(freq, dur) {
+  try {
+    const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq; g.gain.value = 0.08;
+    o.connect(g).connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + (dur || 0.15));
+  } catch {}
+}
+
+function scoreTable(board, showLast) {
+  if (!board || !board.length) return '<p class="muted">Belum ada poin.</p>';
+  return '<table class="skor"><tr><th>Peringkat</th><th>Nama</th>' +
+    (showLast ? "<th>Soal ini</th>" : "") + "<th>Total poin</th></tr>" +
+    board.map((r) =>
+      "<tr><td>" + r.rank + "</td><td>" + esc(r.name) + (r.pid === cur.pid ? " (kamu)" : "") + "</td>" +
+      (showLast ? "<td>" + (r.lastPoints == null ? "tidak jawab" : "+" + r.lastPoints) + "</td>" : "") +
+      "<td>" + r.total + "</td></tr>").join("") + "</table>";
+}
+
+function renderQuiz() {
+  const wrap = $("quizWrap");
+  if (!roomState) { wrap.innerHTML = '<p class="muted">Memuat...</p>'; return; }
+  const room = roomState.room;
+  const quiz = roomState.quiz;
+  let html = '<p class="muted">Pelajaran kuis grup ini: <strong>' + esc(room.subject) + "</strong>" +
+    (room.task ? " - materi: " + esc(room.task) : "") + "</p>";
+  if (quizErr) html += '<div class="err">' + esc(quizErr) + "</div>";
+
+  if (!quiz || quiz.phase === "finished") {
+    // jangan render ulang form tiap polling, nanti tulisan soal yang lagi diketik hilang
+    const formKey = JSON.stringify([quiz && quiz.id, quizErr, quizForm.source, quizForm.mode,
+      quizForm.timerSec, quizForm.count,
+      quizForm.questions.map((q) => q.text + "|" + q.correct + "|" + q.options.join("|"))]);
+    if (wrap.dataset.formKey === formKey && wrap.innerHTML) return;
+    wrap.dataset.formKey = formKey;
+    if (quiz && quiz.phase === "finished") html += podiumHtml(quiz);
+    html += quizFormHtml(room);
+    wrap.innerHTML = html;
+    return;
+  }
+  wrap.dataset.formKey = "";
+
+  const phaseKey = quiz.id + quiz.phase + quiz.current;
+  if (phaseKey !== lastQuizPhaseKey) {
+    lastQuizPhaseKey = phaseKey;
+    if (quiz.phase === "question") beep(660, 0.12);
+    if (quiz.phase === "reveal") {
+      const mine = quiz.myAnswers[quiz.current];
+      beep(mine && mine.correct ? 880 : 220, 0.2);
+      if (navigator.vibrate) navigator.vibrate(mine && mine.correct ? 80 : [60, 40, 60]);
+    }
+  }
+
+  if (quiz.mode === "santai") {
+    html += "<h3>Kuis Santai " + esc(quiz.subject) + " - " + esc(quiz.topic) + "</h3>" +
+      '<p class="muted">Jawab kapan aja. Jawaban terkunci setelah dipilih.</p>';
+    quiz.questions.forEach((q, qi) => {
+      const mine = quiz.myAnswers[qi];
+      html += '<div class="soalbox"><strong>Soal ' + (qi + 1) + ".</strong> " + esc(q.text) +
+        '<div class="tiles">' + q.options.map((o, oi) => {
+          const t = TILES[oi];
+          let cls = "tile " + t.cls;
+          if (mine) cls += oi === q.correct ? " benar" : " salah";
+          return '<button class="' + cls + '" ' + (mine ? "disabled" : "") +
+            ' onclick="answerQuiz(' + qi + "," + oi + ')"><span class="bentuk">' + t.bentuk +
+            "</span>" + esc(o) + "</button>";
+        }).join("") + "</div>" +
+        (mine ? "<p>" + (mine.correct ? "Benar! +" + mine.points + " poin." : "Kurang tepat.") +
+          (q.explanation ? " " + esc(q.explanation) : "") + "</p>" : "") + "</div>";
+    });
+    html += "<h3>Papan skor</h3>" + scoreTable(quiz.leaderboard, false);
+    if (quiz.hostId === cur.pid || room.creatorId === cur.pid)
+      html += '<button onclick="closeQuiz()">Tutup kuis & umumkan pemenang</button>';
+    wrap.innerHTML = html;
+    return;
+  }
+
+  // mode Live
+  if (quiz.phase === "lobby") {
+    html += "<h3>Lobi kuis Live " + esc(quiz.subject) + "</h3>" +
+      '<p class="muted">' + quiz.questionCount + " soal - " + quiz.timerSec +
+      " detik per soal - poin dari kecepatan + streak. Pembawa acara: " + esc(quiz.hostName) + "</p>" +
+      "<h3>Anggota (" + roomState.participants.length + ")</h3>" +
+      roomState.participants.map((p) =>
+        '<div class="member"><span><span class="dot ' + (p.online ? "on" : "") + '"></span>' + esc(p.name) +
+        (p.id === cur.pid ? " (kamu)" : "") + (p.id === quiz.hostId ? " - pembawa acara" : "") + "</span>" +
+        '<span class="muted">' + (p.inCall ? "lagi telponan" : p.online ? "online - siap" : "offline") + "</span></div>").join("") +
+      '<div class="row" style="margin-top:12px">' +
+      '<button onclick="showTab(\'telpon\')">Gabung telpon dulu</button>' +
+      (quiz.hostId === cur.pid
+        ? '<button class="primary" onclick="startQuiz()">Mulai kuis</button>'
+        : '<button disabled>Menunggu pembawa acara mulai</button>') +
+      "</div>";
+    wrap.innerHTML = html;
+    return;
+  }
+
+  if (quiz.phase === "question" || quiz.phase === "reveal") {
+    const q = quiz.question;
+    const mine = quiz.myAnswers[quiz.current];
+    const answeredNames = roomState.participants
+      .filter((p) => (quiz.answeredPids || []).includes(p.id)).map((p) => p.name);
+    html += "<h3>Soal " + (quiz.current + 1) + " dari " + quiz.questionCount + "</h3>" +
+      '<div class="timerbar"><div id="quizTimerFill" style="width:100%"></div></div>' +
+      '<p class="muted" id="quizTimerText"></p>' +
+      "<p style='font-size:18px'><strong>" + esc(q.text) + "</strong></p>" +
+      '<button onclick="speakQuestion()">Bacakan soal</button>' +
+      '<div class="tiles">' + q.options.map((o, oi) => {
+        const t = TILES[oi];
+        let cls = "tile " + t.cls;
+        if (quiz.phase === "reveal") cls += oi === q.correct ? " benar" : " salah";
+        else if (mine && mine.choice === oi) cls += " benar";
+        else if (mine) cls += " salah";
+        return '<button class="' + cls + '" ' + (mine || quiz.phase === "reveal" ? "disabled" : "") +
+          ' onclick="answerQuiz(' + quiz.current + "," + oi + ')"><span class="bentuk">' + t.bentuk +
+          "</span>" + t.nama + ": " + esc(o) + "</button>";
+      }).join("") + "</div>";
+    if (quiz.phase === "question") {
+      html += mine
+        ? '<p>Jawabanmu terkunci. Tunggu waktunya habis, jawaban dibuka bareng-bareng.</p>'
+        : '<p class="muted">Jawab secepatnya, makin cepat makin gede poinnya.</p>';
+      html += '<p class="muted">Sudah jawab: ' + (answeredNames.length ? esc(answeredNames.join(", ")) : "belum ada") + "</p>";
+    } else {
+      html += "<p><strong>Jawaban benar: " + TILES[q.correct].nama + " - " + esc(q.options[q.correct]) + "</strong>" +
+        (mine ? (mine.correct ? " Kamu benar, +" + mine.points + " poin." : " Kamu kurang tepat.") : " Kamu tidak jawab.") + "</p>" +
+        (q.explanation ? "<p>" + esc(q.explanation) + "</p>" : "") +
+        "<h3>Peringkat sementara</h3>" + scoreTable(quiz.leaderboard, true) +
+        '<p class="muted" id="quizNextText">Soal berikutnya muncul otomatis...</p>';
+    }
+    wrap.innerHTML = html;
+    updateQuizTimer(quiz);
+    return;
+  }
+  wrap.innerHTML = html;
+}
+
+function podiumHtml(quiz) {
+  const top = (quiz.leaderboard || []).filter((r) => r.answeredCount > 0).slice(0, 3);
+  if (!top.length) return "<h3>Kuis selesai</h3>";
+  const order = [top[1], top[0], top[2]].filter(Boolean);
+  return "<h3>Podium juara</h3><div class='podium'>" + order.map((r) =>
+    '<div class="p p' + r.rank + '"><div>Juara ' + r.rank + "</div><strong>" + esc(r.name) +
+    "</strong><div>" + r.total + " poin</div></div>").join("") + "</div>" +
+    scoreTable(quiz.leaderboard, false);
+}
+
+function updateQuizTimer(quiz) {
+  const fill = $("quizTimerFill"), text = $("quizTimerText");
+  if (!fill) return;
+  const skew = (roomState.serverNow || Date.now()) - Date.now();
+  const tick = () => {
+    if (!document.body.contains(fill)) return;
+    const t = Date.now() + skew;
+    if (quiz.phase === "question") {
+      const end = quiz.questionStartedAt + quiz.timerSec * 1000;
+      const left = Math.max(0, end - t);
+      fill.style.width = (left / (quiz.timerSec * 1000) * 100) + "%";
+      text.textContent = "Sisa waktu: " + Math.ceil(left / 1000) + " detik";
+      if (left > 0) setTimeout(tick, 200);
+      else pollRoom();
+    } else if (quiz.phase === "reveal") {
+      const end = quiz.revealAt + quiz.revealPauseMs;
+      const left = Math.max(0, end - t);
+      fill.style.width = (left / quiz.revealPauseMs * 100) + "%";
+      text.textContent = "";
+      const next = $("quizNextText");
+      if (next) next.textContent = "Soal berikutnya muncul dalam " + Math.ceil(left / 1000) + " detik (otomatis).";
+      if (left > 0) setTimeout(tick, 200);
+      else pollRoom();
+    }
+  };
+  tick();
+}
+function speakQuestion() {
+  const quiz = roomState && roomState.quiz;
+  if (!quiz || !quiz.question || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(
+    quiz.question.text + ". " + quiz.question.options.map((o, i) => TILES[i].nama + ": " + o).join(". "));
+  u.lang = "id-ID";
+  speechSynthesis.speak(u);
+}
+
+function quizFormHtml(room) {
+  const f = quizForm;
+  let html = "<h3>Buat kuis grup</h3>" +
+    '<p class="muted">Pelajaran kuis mengikuti grup ini: ' + esc(room.subject) + "</p>" +
+    "<label>Soalnya dari mana?</label><div class='segmented'>" +
+    '<button class="' + (f.source === "custom" ? "aktif" : "") + '" onclick="quizForm.source=\'custom\';renderQuiz()">Custom sendiri</button>' +
+    '<button class="' + (f.source === "ai" ? "aktif" : "") + '" onclick="quizForm.source=\'ai\';renderQuiz()">Tutor AI</button></div>' +
+    "<label>Cara main</label><div class='segmented'>" +
+    '<button class="' + (f.mode === "live" ? "aktif" : "") + '" onclick="quizForm.mode=\'live\';renderQuiz()">Live adu cepat</button>' +
+    '<button class="' + (f.mode === "santai" ? "aktif" : "") + '" onclick="quizForm.mode=\'santai\';renderQuiz()">Santai</button></div>';
+  if (f.mode === "live") {
+    html += "<label>Waktu per soal (detik)</label><div class='segmented'>" +
+      [10, 20, 30].map((s) =>
+        '<button class="' + (f.timerSec === s ? "aktif" : "") + '" onclick="quizForm.timerSec=' + s + ';renderQuiz()">' + s + "</button>").join("") +
+      "</div>";
+  }
+  if (f.source === "ai") {
+    html += '<label>Topik (kosongkan = materi grup)</label>' +
+      '<input id="quizTopic" value="' + esc(f.topic) + '" placeholder="' + esc(room.task || room.subject) + '">' +
+      "<label>Jumlah soal</label><div class='segmented'>" +
+      [3, 5, 10].map((n) =>
+        '<button class="' + (f.count === n ? "aktif" : "") + '" onclick="quizForm.count=' + n + ';renderQuiz()">' + n + " soal</button>").join("") +
+      "</div><p class='muted'>Soal dibuat Tutor AI dari pelajaran, materi, dan obrolan grup ini.</p>";
+  } else {
+    html += "<label>Tempel banyak soal sekaligus (boleh kosong)</label>" +
+      '<textarea id="quizPaste" rows="5" placeholder="1. Ibu kota Indonesia?&#10;A. Bandung&#10;B. Jakarta&#10;C. Surabaya&#10;D. Medan&#10;Jawaban: B"></textarea>' +
+      '<p><button onclick="parsePastedQuestions()">Masukkan ke daftar soal</button></p>' +
+      '<div id="quizPasteInfo" class="muted"></div>';
+    f.questions.forEach((q, qi) => {
+      html += '<div class="soalbox"><strong>Soal ' + (qi + 1) + '</strong>' +
+        '<textarea rows="2" placeholder="Tulis soal..." onchange="quizForm.questions[' + qi + '].text=this.value">' + esc(q.text) + "</textarea>" +
+        q.options.map((o, oi) =>
+          '<div class="pilihanrow"><button class="huruf ' + (q.correct === oi ? "benar" : "") +
+          '" title="Ketuk buat tandai jawaban benar" onclick="quizForm.questions[' + qi + "].correct=" + oi + ';renderQuiz()">' +
+          "ABCD"[oi] + '</button><input value="' + esc(o) + '" placeholder="Pilihan ' + "ABCD"[oi] +
+          '" onchange="quizForm.questions[' + qi + "].options[" + oi + ']=this.value"></div>').join("") +
+        '<input style="margin-top:6px" value="' + esc(q.explanation) +
+        '" placeholder="Pembahasan (boleh kosong)" onchange="quizForm.questions[' + qi + '].explanation=this.value">' +
+        '<div class="row" style="margin-top:6px"><button onclick="copyQuestion(' + qi + ')">Salin soal</button>' +
+        '<button onclick="quizForm.questions.splice(' + qi + ',1);renderQuiz()">Hapus soal</button></div></div>';
+    });
+    if (f.questions.length < 20)
+      html += '<p><button onclick="quizForm.questions.push({text:\'\',options:[\'\',\'\',\'\',\'\'],correct:0,explanation:\'\'});renderQuiz()">Tambah soal</button></p>';
+    html += '<p class="muted">Ketuk huruf A-D buat tandai jawaban benar (jadi hijau). Maksimal 20 soal.</p>';
+  }
+  html += '<p><button class="primary" onclick="createQuiz()">Buat kuis</button></p>';
+  return html;
+}
+function copyQuestion(qi) {
+  const q = JSON.parse(JSON.stringify(quizForm.questions[qi]));
+  if (quizForm.questions.length < 20) quizForm.questions.splice(qi + 1, 0, q);
+  renderQuiz();
+}
+function parsePastedQuestions() {
+  const raw = $("quizPaste").value;
+  const blocks = raw.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  const parsed = [];
+  for (const block of blocks.length > 1 ? blocks : [raw]) {
+    // satu blok bisa berisi banyak soal bernomor; pecah per nomor
+    const parts = block.split(/\n(?=\d+[\.\)]\s)/);
+    for (const part of parts) {
+      const lines = part.split("\n").map((l) => l.trim()).filter(Boolean);
+      let text = "", options = ["", "", "", ""], correct = 0, explanation = "";
+      for (const line of lines) {
+        const opt = line.match(/^([A-Da-d])[\.\)]\s*(.+)$/);
+        const ans = line.match(/^jawaban\s*[:\-]?\s*([A-Da-d])/i);
+        const exp = line.match(/^pembahasan\s*[:\-]?\s*(.+)$/i);
+        if (ans) correct = "abcd".indexOf(ans[1].toLowerCase());
+        else if (exp) explanation = exp[1];
+        else if (opt) {
+          let val = opt[2].trim();
+          if (val.startsWith("*")) { correct = "abcd".indexOf(opt[1].toLowerCase()); val = val.slice(1).trim(); }
+          options["abcd".indexOf(opt[1].toLowerCase())] = val;
+        } else text += (text ? " " : "") + line.replace(/^\d+[\.\)]\s*/, "");
+      }
+      if (text && options.every(Boolean)) parsed.push({ text, options, correct, explanation });
+    }
+  }
+  if (!parsed.length) { quizErr = "Soal tempelan tidak terbaca. Pakai format soal, pilihan A-D, lalu 'Jawaban: B'."; renderQuiz(); return; }
+  quizErr = "";
+  quizForm.questions = parsed.slice(0, 20);
+  renderQuiz();
+  const info = $("quizPasteInfo");
+  if (info) info.textContent = parsed.length + " soal masuk ke daftar di bawah. Cek lagi kunci jawabannya ya.";
+}
+async function createQuiz() {
+  quizErr = "";
+  try {
+    const data = { code: cur.code, pid: cur.pid, source: quizForm.source, mode: quizForm.mode, timerSec: quizForm.timerSec };
+    if (quizForm.source === "custom") data.questions = quizForm.questions;
+    else { data.topic = $("quizTopic").value; data.count = quizForm.count; }
+    await api("createQuiz", data);
+    quizForm.questions = [{ text: "", options: ["", "", "", ""], correct: 0, explanation: "" }];
+    pollRoom();
+  } catch (e) { quizErr = e.message; renderQuiz(); }
+}
+async function startQuiz() {
+  try { await api("startQuiz", { code: cur.code, pid: cur.pid }); pollRoom(); }
+  catch (e) { quizErr = e.message; renderQuiz(); }
+}
+async function answerQuiz(qIndex, choice) {
+  try { await api("answerQuiz", { code: cur.code, pid: cur.pid, qIndex, choice }); pollRoom(); }
+  catch (e) { quizErr = e.message; renderQuiz(); pollRoom(); }
+}
+async function closeQuiz() {
+  try { await api("closeQuiz", { code: cur.code, pid: cur.pid }); pollRoom(); }
+  catch (e) { quizErr = e.message; renderQuiz(); }
+}
+
+// ---------- telpon suara grup (WebRTC) ----------
+const VOICE_MODES = ["Normal", "Robot", "Berat", "Radio", "Gema", "Cerah"];
+let call = null; // {rawStream, destStream, ctx, source, inputGain, peers:Map, muted, voiceMode, startedAt, screenStream, signalTimer, speakTimer}
+let callRenderSig = "";
+
+function renderCall() {
+  const wrap = $("callWrap");
+  if (!roomState) { wrap.innerHTML = '<p class="muted">Memuat...</p>'; return; }
+  const inCall = roomState.participants.filter((p) => p.inCall);
+  const sig = JSON.stringify([Boolean(call), call && call.muted, call && call.voiceMode,
+    inCall.map((p) => p.id + p.muted + p.voiceMode), Boolean(call && call.screenStream)]);
+  if (sig === callRenderSig) return;
+  callRenderSig = sig;
+  let html = "<h3>Telponan suara bareng temen</h3>";
+  if (!call) {
+    html += '<p class="muted">' + (inCall.length
+      ? inCall.length + " orang lagi telponan: " + esc(inCall.map((p) => p.name).join(", "))
+      : "Belum ada yang telponan.") +
+      " Pas gabung, izin mic langsung diminta dan mic kamu mulai dalam keadaan mute.</p>" +
+      '<div class="row"><button class="primary" onclick="joinCall()">' +
+      (inCall.length ? "Gabung telpon" : "Mulai telpon") + "</button>" +
+      '<button onclick="pickShareImage()">Bagikan gambar/screenshot</button></div>';
+  } else {
+    html += '<p>Durasi: <span id="callDuration">0:00</span> - mic kamu: <strong>' +
+      (call.muted ? "mute" : "nyala") + "</strong></p>" +
+      inCall.map((p) =>
+        '<div class="member"><span><span class="dot on"></span>' + esc(p.name) +
+        (p.id === cur.pid ? " (kamu)" : "") + ' <span class="muted" id="spk-' + p.id + '"></span></span>' +
+        '<span class="muted">' + (p.muted ? "mute" : "mic nyala") + " - suara " + esc(p.voiceMode || "Normal") + "</span></div>").join("") +
+      '<div class="row" style="margin-top:10px">' +
+      '<button class="primary" onclick="toggleMute()">' + (call.muted ? "Nyalakan mic" : "Matikan mic") + "</button>" +
+      (call.screenStream
+        ? '<button onclick="stopScreenShare()">Berhenti bagi layar</button>'
+        : '<button onclick="startScreenShare()">Bagikan layar</button>') +
+      '<button onclick="pickShareImage()">Bagikan gambar/screenshot</button>' +
+      '<button onclick="leaveCall(true)">Keluar telpon</button></div>' +
+      "<label>Mode suara</label><div class='segmented'>" +
+      VOICE_MODES.map((m) =>
+        '<button class="' + (call.voiceMode === m ? "aktif" : "") + '" onclick="setVoiceMode(\'' + m + '\')">' + m + "</button>").join("") +
+      "</div>" +
+      '<p class="muted">Bagi layar paling lancar dari Chrome di laptop. Di banyak HP browser tidak bisa rekam layar, pakai Bagikan gambar/screenshot buat nunjukin hasil AI kamu.</p>';
+  }
+  wrap.innerHTML = html;
+}
+
+function buildVoiceChain() {
+  // source -> inputGain (mute) -> efek mode suara -> destStream (yang dikirim ke teman)
+  const ctx = call.ctx;
+  if (call.chainNodes) call.chainNodes.forEach((n) => { try { n.disconnect(); } catch {} });
+  try { call.inputGain.disconnect(); } catch {}
+  const nodes = [];
+  const add = (n) => { nodes.push(n); return n; };
+  let head = call.inputGain;
+  const connect = (n) => { head.connect(n); head = n; return n; };
+  const mode = call.voiceMode;
+  if (mode === "Robot") {
+    const shaper = add(ctx.createWaveShaper());
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(3 * x); }
+    shaper.curve = curve;
+    connect(shaper);
+    const modGain = add(ctx.createGain()); modGain.gain.value = 0.5;
+    const osc = ctx.createOscillator(); osc.frequency.value = 50;
+    const oscGain = ctx.createGain(); oscGain.gain.value = 0.5;
+    osc.connect(oscGain).connect(modGain.gain);
+    osc.start();
+    nodes.push(osc, oscGain);
+    connect(modGain);
+  } else if (mode === "Berat") {
+    const lp = add(ctx.createBiquadFilter()); lp.type = "lowpass"; lp.frequency.value = 550;
+    connect(lp);
+    const shelf = add(ctx.createBiquadFilter()); shelf.type = "lowshelf"; shelf.frequency.value = 200; shelf.gain.value = 8;
+    connect(shelf);
+  } else if (mode === "Radio") {
+    const bp = add(ctx.createBiquadFilter()); bp.type = "bandpass"; bp.frequency.value = 1200; bp.Q.value = 0.8;
+    connect(bp);
+    const shaper = add(ctx.createWaveShaper());
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(2 * x); }
+    shaper.curve = curve;
+    connect(shaper);
+  } else if (mode === "Gema") {
+    const dry = add(ctx.createGain()); dry.gain.value = 0.8;
+    const delay = add(ctx.createDelay(1)); delay.delayTime.value = 0.25;
+    const feedback = add(ctx.createGain()); feedback.gain.value = 0.35;
+    const wet = add(ctx.createGain()); wet.gain.value = 0.45;
+    const mix = add(ctx.createGain());
+    call.inputGain.connect(dry).connect(mix);
+    call.inputGain.connect(delay);
+    delay.connect(feedback).connect(delay);
+    delay.connect(wet).connect(mix);
+    head = mix;
+  } else if (mode === "Cerah") {
+    const hp = add(ctx.createBiquadFilter()); hp.type = "highpass"; hp.frequency.value = 300;
+    connect(hp);
+    const shelf = add(ctx.createBiquadFilter()); shelf.type = "highshelf"; shelf.frequency.value = 4000; shelf.gain.value = 7;
+    connect(shelf);
+  }
+  head.connect(call.dest);
+  call.chainNodes = nodes;
+}
+
+async function joinCall() {
+  $("callErr").textContent = "";
+  try {
+    const rawStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = ctx.createMediaStreamSource(rawStream);
+    const inputGain = ctx.createGain();
+    inputGain.gain.value = 0; // masuk mute
+    source.connect(inputGain);
+    const dest = ctx.createMediaStreamDestination();
+    call = {
+      rawStream, ctx, source, inputGain, dest,
+      destStream: dest.stream, peers: new Map(),
+      muted: true, voiceMode: "Normal", startedAt: Date.now(),
+      screenStream: null, chainNodes: [],
+    };
+    buildVoiceChain();
+    await api("setCall", { code: cur.code, pid: cur.pid, inCall: true, muted: true, voiceMode: call.voiceMode });
+    call.signalTimer = setInterval(pollSignals, 1000);
+    call.speakTimer = setInterval(updateSpeaking, 300);
+    call.durationTimer = setInterval(() => {
+      const el = $("callDuration");
+      if (el && call) {
+        const s = Math.floor((Date.now() - call.startedAt) / 1000);
+        el.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      }
+    }, 1000);
+    callRenderSig = "";
+    await pollRoom();
+    syncCallPeers();
+    renderCall();
+  } catch (e) {
+    call = null;
+    $("callErr").textContent = "Tidak bisa gabung telpon: izin mic ditolak atau mic tidak ada. Izinkan mikrofon di browser lalu coba lagi.";
+  }
+}
+
+function ensurePeer(pid) {
+  if (!call) return null;
+  if (call.peers.has(pid)) return call.peers.get(pid);
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }],
+  });
+  const peer = { pc, offered: false, analyser: null };
+  call.peers.set(pid, peer);
+  call.destStream.getAudioTracks().forEach((t) => pc.addTrack(t, call.destStream));
+  if (call.screenStream) call.screenStream.getVideoTracks().forEach((t) => pc.addTrack(t, call.screenStream));
+  pc.onicecandidate = (e) => {
+    if (e.candidate) sendSignal(pid, { type: "ice", candidate: e.candidate });
+  };
+  pc.ontrack = (e) => {
+    if (e.track.kind === "audio") {
+      let audio = document.getElementById("audio-" + pid);
+      if (!audio) {
+        audio = document.createElement("audio");
+        audio.id = "audio-" + pid; audio.autoplay = true;
+        document.body.appendChild(audio);
+      }
+      audio.srcObject = e.streams[0];
+      try {
+        const src = call.ctx.createMediaStreamSource(e.streams[0]);
+        peer.analyser = call.ctx.createAnalyser();
+        src.connect(peer.analyser);
+      } catch {}
+    } else if (e.track.kind === "video") {
+      let wrapEl = document.getElementById("video-wrap-" + pid);
+      if (!wrapEl) {
+        const name = (roomState.participants.find((p) => p.id === pid) || {}).name || "Teman";
+        wrapEl = document.createElement("div");
+        wrapEl.id = "video-wrap-" + pid;
+        wrapEl.innerHTML = "<h3>Layar " + esc(name) + "</h3>";
+        const video = document.createElement("video");
+        video.id = "video-" + pid; video.autoplay = true; video.playsInline = true;
+        wrapEl.appendChild(video);
+        $("remoteVideos").appendChild(wrapEl);
+      }
+      document.getElementById("video-" + pid).srcObject = e.streams[0];
+      e.track.onended = () => { const w = document.getElementById("video-wrap-" + pid); if (w) w.remove(); };
+    }
+  };
+  pc.onnegotiationneeded = async () => {
+    // yang pid-nya lebih kecil yang menawarkan, biar tidak tabrakan
+    if (cur.pid > pid && !peer.offered) return;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      peer.offered = true;
+      sendSignal(pid, { type: "offer", sdp: pc.localDescription });
+    } catch {}
+  };
+  return peer;
+}
+function syncCallPeers() {
+  if (!call || !roomState) return;
+  const inCallIds = roomState.participants.filter((p) => p.inCall && p.id !== cur.pid).map((p) => p.id);
+  inCallIds.forEach((pid) => ensurePeer(pid));
+  for (const [pid, peer] of Array.from(call.peers.entries())) {
+    if (!inCallIds.includes(pid)) {
+      try { peer.pc.close(); } catch {}
+      call.peers.delete(pid);
+      const a = document.getElementById("audio-" + pid); if (a) a.remove();
+      const v = document.getElementById("video-wrap-" + pid); if (v) v.remove();
+    }
+  }
+}
+async function sendSignal(to, data) {
+  try { await api("sendSignal", { code: cur.code, pid: cur.pid, to, data }); } catch {}
+}
+async function pollSignals() {
+  if (!call || !cur) return;
+  try {
+    const r = await api("pollSignals", { code: cur.code, pid: cur.pid });
+    for (const sig of r.signals) {
+      const peer = ensurePeer(sig.from);
+      if (!peer) continue;
+      const pc = peer.pc;
+      try {
+        if (sig.data.type === "offer") {
+          await pc.setRemoteDescription(sig.data.sdp);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          sendSignal(sig.from, { type: "answer", sdp: pc.localDescription });
+        } else if (sig.data.type === "answer") {
+          await pc.setRemoteDescription(sig.data.sdp);
+        } else if (sig.data.type === "ice") {
+          await pc.addIceCandidate(sig.data.candidate);
+        }
+      } catch {}
+    }
+  } catch {}
+}
+function updateSpeaking() {
+  if (!call) return;
+  const level = (analyser) => {
+    if (!analyser) return 0;
+    const data = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(data);
+    let sum = 0;
+    data.forEach((v) => { sum += (v - 128) * (v - 128); });
+    return Math.sqrt(sum / data.length);
+  };
+  if (!call.localAnalyser) {
+    try {
+      const src = call.ctx.createMediaStreamSource(call.rawStream);
+      call.localAnalyser = call.ctx.createAnalyser();
+      src.connect(call.localAnalyser);
+    } catch {}
+  }
+  const mine = document.getElementById("spk-" + cur.pid);
+  if (mine) mine.textContent = !call.muted && level(call.localAnalyser) > 8 ? "- lagi bicara" : "";
+  for (const [pid, peer] of call.peers.entries()) {
+    const el = document.getElementById("spk-" + pid);
+    if (el) el.textContent = level(peer.analyser) > 8 ? "- lagi bicara" : "";
+  }
+}
+async function toggleMute() {
+  if (!call) return;
+  call.muted = !call.muted;
+  call.inputGain.gain.value = call.muted ? 0 : 1;
+  callRenderSig = "";
+  renderCall();
+  try { await api("setCall", { code: cur.code, pid: cur.pid, inCall: true, muted: call.muted, voiceMode: call.voiceMode }); pollRoom(); } catch {}
+}
+async function setVoiceMode(mode) {
+  if (!call) return;
+  call.voiceMode = mode;
+  buildVoiceChain();
+  callRenderSig = "";
+  renderCall();
+  try { await api("setCall", { code: cur.code, pid: cur.pid, inCall: true, muted: call.muted, voiceMode: mode }); } catch {}
+}
+async function startScreenShare() {
+  $("callErr").textContent = "";
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    $("callErr").textContent = "Browser ini tidak bisa bagi layar (umumnya di HP). Pakai tombol Bagikan gambar/screenshot buat nunjukin hasil AI kamu ke grup.";
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    call.screenStream = stream;
+    $("ownScreen").srcObject = stream;
+    $("ownScreenWrap").classList.remove("hidden");
+    stream.getVideoTracks()[0].onended = () => stopScreenShare();
+    for (const peer of call.peers.values()) {
+      stream.getVideoTracks().forEach((t) => peer.pc.addTrack(t, stream));
+    }
+    callRenderSig = "";
+    renderCall();
+  } catch (e) {
+    $("callErr").textContent = "Bagi layar dibatalkan atau tidak diizinkan. Kalau di HP, pakai Bagikan gambar/screenshot saja.";
+  }
+}
+function stopScreenShare() {
+  if (!call || !call.screenStream) return;
+  call.screenStream.getTracks().forEach((t) => t.stop());
+  call.screenStream = null;
+  $("ownScreenWrap").classList.add("hidden");
+  for (const peer of call.peers.values()) {
+    peer.pc.getSenders().filter((s) => s.track && s.track.kind === "video")
+      .forEach((s) => { try { peer.pc.removeTrack(s); } catch {} });
+  }
+  callRenderSig = "";
+  renderCall();
+}
+function pickShareImage() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.onchange = () => {
+    const file = input.files[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
+      showTab("chat");
+      $("roomInput").value = "Ini hasil AI-ku:";
+      sendRoomMessage(dataUrl);
+    };
+    img.src = URL.createObjectURL(file);
+  };
+  input.click();
+}
+async function leaveCall(notify) {
+  if (!call) return;
+  const c = call;
+  call = null;
+  clearInterval(c.signalTimer); clearInterval(c.speakTimer); clearInterval(c.durationTimer);
+  for (const peer of c.peers.values()) { try { peer.pc.close(); } catch {} }
+  c.rawStream.getTracks().forEach((t) => t.stop());
+  if (c.screenStream) c.screenStream.getTracks().forEach((t) => t.stop());
+  try { c.ctx.close(); } catch {}
+  document.querySelectorAll("audio[id^='audio-']").forEach((a) => a.remove());
+  $("remoteVideos").innerHTML = "";
+  $("ownScreenWrap").classList.add("hidden");
+  callRenderSig = "";
+  if (notify && cur) {
+    try { await api("setCall", { code: cur.code, pid: cur.pid, inCall: false, muted: true, voiceMode: "Normal" }); } catch {}
+    pollRoom();
+  }
+  renderCall();
+}
+window.addEventListener("beforeunload", () => {
+  if (call && cur) {
+    navigator.sendBeacon && navigator.sendBeacon("/api/app", new Blob(
+      [JSON.stringify({ action: "setCall", code: cur.code, pid: cur.pid, inCall: false, muted: true })],
+      { type: "application/json" }));
+  }
+});
+</script>
+</body>
+</html>

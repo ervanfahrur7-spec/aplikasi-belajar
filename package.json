@@ -1,0 +1,1 @@
+{"description":"Aplikasi Belajar versi publik standalone: tutor AI, grup diskusi, telpon suara, kuis grup.","engines":{"node":">=18"},"name":"aplikasi-belajar-publik","private":true,"scripts":{"start":"node server.js","test":"node test-local.js"},"version":"1.0.0"}

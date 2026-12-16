@@ -1,0 +1,131 @@
+PANDUAN PUBLISH APLIKASI BELAJAR (VERSI PUBLIK)
+================================================
+
+Ini versi Aplikasi Belajar yang jalan di luar Muse, jadi temanmu yang tidak
+punya Muse bisa ikut pakai lewat link publik. Kamu yang publish sendiri,
+pakai 3 layanan gratis: Groq (otak Tutor AI), Upstash (penyimpanan ruang,
+chat, kuis, telpon), dan Vercel (tempat aplikasinya online).
+
+PENTING SOAL KUNCI RAHASIA
+--------------------------
+- JANGAN kirim API key / token apa pun lewat chat ke Muse atau ke siapa pun.
+- Kunci-kunci itu kamu isi sendiri langsung di dashboard Vercel (langkah 4).
+- Kunci tidak ada di dalam file aplikasi ini, jadi ZIP-nya aman dibagikan.
+
+LANGKAH 1 - AMBIL KUNCI GROQ GRATIS (buat Tutor AI)
+---------------------------------------------------
+1. Buka https://console.groq.com lalu daftar / login (bisa pakai Google).
+2. Di menu kiri pilih "API Keys".
+3. Klik "Create API Key", kasih nama misalnya "aplikasi-belajar".
+4. Salin kuncinya dan simpan sementara di catatan pribadi kamu.
+   Kunci ini yang nanti ditempel ke Vercel sebagai GROQ_API_KEY.
+
+LANGKAH 2 - BUAT DATABASE UPSTASH GRATIS (penyimpanan bersama)
+--------------------------------------------------------------
+1. Buka https://console.upstash.com lalu daftar / login.
+2. Klik "Create Database" (pilih Redis), kasih nama "aplikasi-belajar".
+3. Pilih region yang dekat, misalnya Singapore (ap-southeast-1), lalu Create.
+4. Buka database-nya, cari bagian "REST API". Di situ ada dua nilai:
+   - UPSTASH_REDIS_REST_URL   (alamat https://...)
+   - UPSTASH_REDIS_REST_TOKEN (token panjang)
+5. Salin dua-duanya, simpan sementara di catatan pribadi kamu.
+
+LANGKAH 3 - UPLOAD PROYEK KE VERCEL
+-----------------------------------
+1. Ekstrak ZIP aplikasi-belajar-publik.zip di laptop/HP kamu.
+   Isinya folder dengan file: index.html, folder api, package.json,
+   vercel.json, server.js, test-local.js, dan panduan ini.
+2. Buka https://vercel.com lalu daftar / login (bisa pakai GitHub/Google).
+3. Cara paling gampang untuk pemula (pakai GitHub):
+   a. Buat akun di https://github.com kalau belum punya.
+   b. Buat repository baru, misalnya "aplikasi-belajar", lalu upload semua
+      file hasil ekstrak tadi ke repository itu (tombol "uploading an
+      existing file"). Pastikan file index.html ada di paling luar repo,
+      bukan di dalam folder lagi.
+   c. Di Vercel klik "Add New" -> "Project", pilih repository tadi,
+      klik "Import".
+   Cara lain (kalau punya Node.js di laptop): buka terminal di folder hasil
+   ekstrak, jalankan:  npx vercel  lalu ikuti pertanyaannya, dan untuk
+   publish final:  npx vercel --prod
+4. JANGAN klik Deploy dulu sebelum langkah 4, atau kalau sudah terlanjur
+   deploy, tidak apa-apa: isi env-nya lalu deploy ulang (langkah 5).
+
+LANGKAH 4 - ISI ENVIRONMENT VARIABLES DI VERCEL
+-----------------------------------------------
+Di halaman proyek Vercel kamu: Settings -> Environment Variables.
+Tambahkan 3 variabel ini (pilih environment "Production", atau centang semua):
+
+  GROQ_API_KEY              = kunci Groq dari langkah 1
+  UPSTASH_REDIS_REST_URL    = URL REST dari langkah 2
+  UPSTASH_REDIS_REST_TOKEN  = token REST dari langkah 2
+
+Opsional: GROQ_MODEL kalau mau ganti model AI (default-nya sudah jalan,
+tidak perlu diisi).
+
+LANGKAH 5 - DEPLOY DAN AMBIL LINK PUBLIK
+----------------------------------------
+1. Klik "Deploy" (atau kalau sudah pernah deploy: tab Deployments ->
+   titik tiga di deployment terakhir -> "Redeploy").
+2. Tunggu sampai selesai, Vercel kasih link publik seperti:
+   https://aplikasi-belajar-xxxx.vercel.app
+3. Buka link itu. Kalau di atas tidak ada banner peringatan kuning,
+   berarti Groq + Upstash sudah terbaca. Kalau banner masih muncul,
+   cek lagi nama variabel di langkah 4 (harus persis sama), lalu Redeploy.
+4. Tes cepat: tanya sesuatu ke Chat tutor, buat ruang diskusi, catat
+   kode undangannya (6 karakter).
+
+LANGKAH 6 - BAGIKAN KE TEMAN
+----------------------------
+Kirim ke temanmu dua hal:
+1. Link publik Vercel kamu.
+2. Kode undangan ruang (kalau mau langsung masuk grup yang sama).
+Temanmu buka link, pilih "Diskusi temen", isi nama + kode, langsung gabung.
+Tidak perlu pasang Muse, tidak perlu daftar akun apa pun.
+
+BATAS GRATIS (perkiraan saat panduan ini dibuat, bisa berubah)
+--------------------------------------------------------------
+- Groq gratis: model default (llama-3.3-70b-versatile) kira-kira dibatasi
+  30 permintaan/menit, 1.000 permintaan/hari, 100 ribu token/hari, dan itu
+  dibagi untuk SEMUA pemakai aplikasimu (karena pakai kuncimu). Buat belajar
+  bareng teman masih cukup; kalau kena batas, Tutor AI akan error sementara
+  dan bisa dipakai lagi setelah batasnya reset.
+- Upstash gratis: 1 database, 250 MB data, 500 ribu perintah/bulan,
+  10 GB bandwidth/bulan. Chat/kuis/telpon memakai perintah ini tiap polling,
+  jadi jangan biarkan banyak tab ruang terbuka berjam-jam tanpa dipakai.
+- Vercel Hobby gratis: untuk pemakaian pribadi/non-komersial, kira-kira
+  100 GB transfer dan 1 juta pemanggilan fungsi per bulan. Lebih dari cukup
+  buat grup belajar kecil.
+- Semua batas di atas kalau terlampaui biasanya layanan berhenti sementara,
+  bukan langsung menagih, selama kamu tidak memasukkan kartu pembayaran /
+  upgrade ke paket berbayar. Cek dashboard masing-masing buat angka terbaru.
+
+CATATAN FITUR / PERBEDAAN DARI VERSI MUSE
+-----------------------------------------
+- Jadwal belajar dan Catatan tersimpan di perangkat masing-masing
+  (localStorage browser), tidak terbagi ke teman dan hilang kalau data
+  browser dibersihkan. Pengingat jadwal hanya muncul saat aplikasi terbuka.
+- Riwayat Chat tutor juga tersimpan per perangkat.
+- Ruang diskusi, chat grup, kuis, dan signaling telpon tersimpan bersama di
+  Upstash, jadi semua anggota melihat data yang sama.
+- Telpon suara itu peer-to-peer (WebRTC) langsung antar perangkat, hanya
+  pakai server STUN publik Google. Di jaringan tertentu (NAT ketat, WiFi
+  kantor/sekolah, sebagian jaringan seluler) suara bisa gagal tersambung
+  karena tidak ada server TURN. Coba pindah jaringan kalau gagal.
+- Bagi layar (screen share) paling lancar dari Chrome di laptop. Banyak
+  browser HP tidak mendukung rekam layar; di HP pakai tombol
+  "Bagikan gambar/screenshot".
+- Mic: pas gabung telpon izin mikrofon diminta dan kamu masuk dalam
+  keadaan mute; nyalakan sendiri pakai tombol "Nyalakan mic".
+- Tidak ada sistem login: siapa pun yang punya link + kode ruang bisa
+  gabung ruang itu. Jangan sebar kode ruang ke orang yang tidak dikenal.
+- Kuis Live: walaupun semua sudah jawab, jawaban baru dibuka setelah timer
+  habis, lalu peringkat + poin tampil, dan soal berikutnya ganti otomatis
+  setelah jeda sekitar 10 detik.
+- Kalau env Upstash belum diisi, aplikasi memakai penyimpanan memori
+  sementara hanya buat tes lokal: data hilang dan tidak terbagi antar
+  pengguna. Banner kuning di atas akan mengingatkan.
+
+TES LOKAL (opsional, buat yang punya Node.js)
+---------------------------------------------
+Di folder aplikasi:  node server.js   lalu buka http://localhost:3000
+Tes otomatis alur ruang/chat/kuis:  node test-local.js
