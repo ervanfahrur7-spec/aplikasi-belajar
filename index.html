@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aplikasi Belajar</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#111111">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Belajar">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#fff; color:#111; }
@@ -81,6 +88,7 @@
 <body>
 <header>
   <h1>Aplikasi Belajar</h1>
+  <button id="btnInstall" class="primary hidden" onclick="installApp()">Install aplikasi</button>
   <div class="toggle">Tampilan:
     <button id="btnPolos" onclick="setTampilan('polos')">Polos</button>
     <button id="btnWarna" onclick="setTampilan('warna')">Warna</button>
@@ -1337,6 +1345,27 @@ window.addEventListener("beforeunload", () => {
       { type: "application/json" }));
   }
 });
+</script>
+<script>
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  document.getElementById("btnInstall").classList.remove("hidden");
+});
+async function installApp() {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+  document.getElementById("btnInstall").classList.add("hidden");
+}
+window.addEventListener("appinstalled", () => {
+  document.getElementById("btnInstall").classList.add("hidden");
+});
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
 </script>
 </body>
 </html>
