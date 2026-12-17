@@ -103,6 +103,7 @@ const quizKey = (code) => "ab:quiz:" + code;
 const progKey = (code, quizId, pid) => "ab:qprog:" + code + ":" + quizId + ":" + pid;
 const reactKey = (code, msgId) => "ab:react:" + code + ":" + msgId;
 const sigKey = (code, pid) => "ab:sig:" + code + ":" + pid;
+const rankKey = (code) => "ab:rank:" + code;
 
 async function getRoomMeta(code) {
   return storeGet(roomKey(code));
@@ -131,7 +132,7 @@ async function appendMessage(code, msg) {
 }
 
 // ---------- Groq ----------
-async function askGroq(systemPrompt, userPrompt, ownKey) {
+function groqKey(ownKey) {
   const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
   if (userKey && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
     throw { status: 400, message: "Kunci AI sendiri tidak valid. Periksa lagi kunci Groq kamu di menu Kunci AI sendiri." };
@@ -144,6 +145,11 @@ async function askGroq(systemPrompt, userPrompt, ownKey) {
         "Tutor AI belum aktif: masukkan kunci Groq gratis kamu sendiri di menu Kunci AI sendiri.",
     };
   }
+  return key;
+}
+
+async function askGroq(systemPrompt, userPrompt, ownKey) {
+  const key = groqKey(ownKey);
   const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -163,6 +169,52 @@ async function askGroq(systemPrompt, userPrompt, ownKey) {
   }
   const data = await res.json();
   return (data.choices && data.choices[0] && data.choices[0].message.content) || "";
+}
+
+// Tutor AI membaca gambar soal (model vision Groq).
+async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey) {
+  if (typeof imageDataUrl !== "string" ||
+      !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))
+    throw { status: 400, message: "Gambar tidak valid. Coba foto atau upload ulang gambar soalnya (JPG/PNG)." };
+  if (imageDataUrl.length > 1800000)
+    throw { status: 413, message: "Gambar terlalu besar. Coba foto ulang dari jarak lebih dekat atau pakai gambar yang lebih kecil." };
+  const key = groqKey(ownKey);
+  const model = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
+  let res;
+  try {
+    res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: [
+            { type: "text", text: userText },
+            { type: "image_url", image_url: { url: imageDataUrl } },
+          ] },
+        ],
+      }),
+    });
+  } catch (e) {
+    throw { status: 502, message: "Tidak bisa menghubungi Tutor AI buat membaca foto. Cek koneksi internet lalu coba lagi." };
+  }
+  if (!res.ok) {
+    await res.text().catch(() => "");
+    if (res.status === 401 || res.status === 403)
+      throw { status: 502, message: "Kunci AI ditolak Groq. Periksa lagi kunci Groq kamu di menu Kunci AI sendiri." };
+    if (res.status === 413)
+      throw { status: 413, message: "Gambar terlalu besar buat Tutor AI. Coba foto ulang lebih dekat biar soalnya jelas tapi file-nya kecil." };
+    if (res.status === 429)
+      throw { status: 502, message: "Kuota Tutor AI lagi habis/terlalu ramai. Tunggu sebentar lalu coba lagi, atau pakai kunci AI sendiri." };
+    throw { status: 502, message: "Tutor AI gagal membaca foto soal (Groq " + res.status + "). Coba lagi sebentar lagi." };
+  }
+  const data = await res.json();
+  const reply = (data.choices && data.choices[0] && data.choices[0].message.content) || "";
+  if (!reply.trim())
+    throw { status: 502, message: "Tutor AI tidak bisa membaca soal di foto itu. Coba foto lebih dekat, terang, dan tidak miring." };
+  return reply;
 }
 
 const MODE_PROMPT = {
@@ -223,6 +275,38 @@ function leaderboard(room, participants, progs, quiz) {
   return rows;
 }
 
+// Papan peringkat kuis per ruang: total poin + jumlah kuis tiap anggota, awet antar kuis.
+async function getQuizRank(code) {
+  const data = (await storeGet(rankKey(code))) || { quizIds: [], rows: {} };
+  const rows = Object.values(data.rows || {})
+    .sort((a, b) => b.total - a.total || b.quizzes - a.quizzes);
+  rows.forEach((r, i) => (r.rank = i + 1));
+  return rows;
+}
+
+// Simpan skor akhir kuis ke papan peringkat. quiz.rankSaved + daftar quizIds
+// mencegah dobel simpan kalau kuis yang sama ditutup/dipolling berkali-kali.
+async function recordQuizScores(room, quiz) {
+  if (quiz.rankSaved) return;
+  const data = (await storeGet(rankKey(room.code))) || { quizIds: [], rows: {} };
+  if (!data.quizIds.includes(quiz.id)) {
+    const participants = await getParticipants(room);
+    const progs = await quizProgressList(room, quiz);
+    const board = leaderboard(room, participants, progs, quiz)
+      .filter((r) => r.answeredCount > 0);
+    for (const r of board) {
+      const row = data.rows[r.pid] || { pid: r.pid, name: r.name, total: 0, quizzes: 0 };
+      row.name = r.name;
+      row.total += r.total;
+      row.quizzes += 1;
+      data.rows[r.pid] = row;
+    }
+    data.quizIds = data.quizIds.concat(quiz.id).slice(-200);
+    await storeSet(rankKey(room.code), data);
+  }
+  quiz.rankSaved = true;
+}
+
 // Transisi otomatis kuis Live berdasarkan waktu server (dipanggil tiap polling).
 async function tickQuiz(room) {
   let quiz = await storeGet(quizKey(room.code));
@@ -242,6 +326,7 @@ async function tickQuiz(room) {
         quiz.phase = "finished";
         quiz.finishedAt = t;
         changed = true;
+        await recordQuizScores(room, quiz);
         if (!quiz.announced) {
           quiz.announced = true;
           const participants = await getParticipants(room);
@@ -349,6 +434,49 @@ async function handle(body) {
     return { reply };
   }
 
+  if (action === "fotoSoal") {
+    const subject = clean(body.subject, 60) || "Umum";
+    const level = clean(body.level, 30) || "SMA";
+    const note = clean(body.note, 1000);
+    const system =
+      "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
+      ", pelajaran " + subject + ". Baca soal pada gambar, tulis ulang bunyi soalnya secara singkat, " +
+      "lalu jawab langkah demi langkah dengan penjelasan alasannya sampai jawaban akhir. " +
+      "Kalau gambar buram atau soalnya tidak terbaca, katakan terus terang bagian mana yang tidak terbaca " +
+      "dan minta foto yang lebih jelas, jangan mengarang soal.";
+    const user = note
+      ? "Ini foto soalku. Catatan tambahan: " + note
+      : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
+    const reply = await askGroqVision(system, user, body.image, body.groqKey);
+    return { reply };
+  }
+
+  if (action === "buatFlashcard") {
+    const subject = clean(body.subject, 60) || "Umum";
+    const level = clean(body.level, 30) || "SMA";
+    const topic = clean(body.topic, 3000);
+    if (!topic) throw { status: 400, message: "Tulis dulu materi atau topik flashcard-nya." };
+    const count = [5, 8, 10, 15].includes(Number(body.count)) ? Number(body.count) : 8;
+    const system =
+      "Kamu pembuat flashcard hafalan berbahasa Indonesia untuk siswa tingkat " + level +
+      ", pelajaran " + subject + ". Sisi depan berisi pertanyaan/istilah singkat, sisi belakang jawaban ringkas. " +
+      "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
+      '[{"depan":"pertanyaan","belakang":"jawaban"}]';
+    const reply = await askGroq(system,
+      "Buat " + count + " flashcard dari materi/topik ini:\n" + topic, body.groqKey);
+    const match = reply.match(/\[[\s\S]*\]/);
+    if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." };
+    let cards;
+    try { cards = JSON.parse(match[0]); }
+    catch { throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." }; }
+    cards = (Array.isArray(cards) ? cards : [])
+      .map((c) => ({ depan: clean(c.depan, 300), belakang: clean(c.belakang, 600) }))
+      .filter((c) => c.depan && c.belakang)
+      .slice(0, 20);
+    if (!cards.length) throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." };
+    return { cards };
+  }
+
   if (action === "createRoom") {
     let code = roomCode();
     for (let i = 0; i < 5 && (await getRoomMeta(code)); i++) code = roomCode();
@@ -429,6 +557,7 @@ async function handle(body) {
       messages,
       reactions,
       quiz: quizPublic,
+      quizRank: await getQuizRank(code),
       serverNow: now(),
     };
   }
@@ -506,6 +635,7 @@ async function handle(body) {
     await storeDel(roomKey(code));
     await storeDel(msgsKey(code));
     await storeDel(quizKey(code));
+    await storeDel(rankKey(code));
     for (const p of room.participantIds) await storeDel(partKey(code, p));
     return { deleted: true };
   }
@@ -639,6 +769,7 @@ async function handle(body) {
       throw { status: 403, message: "Hanya pembuat kuis atau pembuat ruang yang bisa menutup kuis." };
     quiz.phase = "finished";
     quiz.finishedAt = now();
+    await recordQuizScores(room, quiz);
     if (!quiz.announced) {
       quiz.announced = true;
       const participants = await getParticipants(room);
