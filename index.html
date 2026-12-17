@@ -89,6 +89,7 @@
 <header>
   <h1>Aplikasi Belajar</h1>
   <button id="btnInstall" class="primary hidden" onclick="installApp()">Install aplikasi</button>
+  <button onclick="shareApp(false)">Bagikan aplikasi</button>
   <div class="toggle">Tampilan:
     <button id="btnPolos" onclick="setTampilan('polos')">Polos</button>
     <button id="btnWarna" onclick="setTampilan('warna')">Warna</button>
@@ -189,6 +190,7 @@
     <div id="roomWrap" class="hidden">
       <div class="row" style="align-items:center">
         <div style="flex:3"><strong id="roomTitle"></strong><div class="muted" id="roomMeta"></div></div>
+        <button onclick="shareApp(true)">Bagikan undangan</button>
         <button onclick="copyCode()">Salin kode</button>
         <button onclick="closeRoomView()">Kembali</button>
       </div>
@@ -568,6 +570,23 @@ function closeRoomView() {
 function copyCode() {
   if (cur && navigator.clipboard) navigator.clipboard.writeText(cur.code);
   alert("Kode undangan: " + (cur ? cur.code : "") + " (sudah disalin kalau browser mengizinkan)");
+}
+async function shareApp(withCode) {
+  const link = location.origin + "/";
+  let text = "Aplikasi Belajar: " + link;
+  if (withCode && cur && cur.code) {
+    text += "\nBuka linknya, klik Diskusi temen, terus gabung pakai kode: " + cur.code;
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: "Aplikasi Belajar", text }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    alert("Link sudah disalin, tinggal tempel ke chat temenmu:\n\n" + text);
+  } catch {
+    prompt("Salin teks ini lalu kirim ke temenmu:", text);
+  }
 }
 function showTab(tab) {
   currentTab = tab;
@@ -1067,6 +1086,7 @@ function renderCall() {
         ? '<button onclick="stopScreenShare()">Berhenti bagi layar</button>'
         : '<button onclick="startScreenShare()">Bagikan layar</button>') +
       '<button onclick="pickShareImage()">Bagikan gambar/screenshot</button>' +
+      '<button onclick="unlockCallAudio()">Suara belum keluar? Tap ini</button>' +
       '<button onclick="leaveCall(true)">Keluar telpon</button></div>' +
       "<label>Mode suara</label><div class='segmented'>" +
       VOICE_MODES.map((m) =>
@@ -1139,6 +1159,7 @@ async function joinCall() {
   try {
     const rawStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume().catch(() => {});
     const source = ctx.createMediaStreamSource(rawStream);
     const inputGain = ctx.createGain();
     inputGain.gain.value = 0; // masuk mute
@@ -1189,12 +1210,16 @@ function ensurePeer(pid) {
       let audio = document.getElementById("audio-" + pid);
       if (!audio) {
         audio = document.createElement("audio");
-        audio.id = "audio-" + pid; audio.autoplay = true;
+        audio.id = "audio-" + pid; audio.autoplay = true; audio.playsInline = true; audio.muted = false; audio.volume = 1;
         document.body.appendChild(audio);
       }
-      audio.srcObject = e.streams[0];
+      const remoteStream = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+      if (audio.srcObject !== remoteStream) audio.srcObject = remoteStream;
+      if (call.ctx.state === "suspended") call.ctx.resume().catch(() => {});
+      audio.play().catch(() => {});
+      e.track.onunmute = () => audio.play().catch(() => {});
       try {
-        const src = call.ctx.createMediaStreamSource(e.streams[0]);
+        const src = call.ctx.createMediaStreamSource(remoteStream);
         peer.analyser = call.ctx.createAnalyser();
         src.connect(peer.analyser);
       } catch {}
@@ -1289,10 +1314,19 @@ function updateSpeaking() {
     if (el) el.textContent = level(peer.analyser) > 8 ? "- lagi bicara" : "";
   }
 }
+async function unlockCallAudio() {
+  if (!call) return;
+  if (call.ctx.state === "suspended") await call.ctx.resume().catch(() => {});
+  const audios = document.querySelectorAll("audio[id^='audio-']");
+  for (const a of audios) { a.muted = false; a.volume = 1; await a.play().catch(() => {}); }
+  if (!audios.length) alert("Suara telpon sudah diaktifkan. Kalau temenmu belum kedengaran, pastikan mic dia nyala dan dia sudah gabung telpon.");
+}
 async function toggleMute() {
   if (!call) return;
   call.muted = !call.muted;
+  if (call.ctx.state === "suspended") await call.ctx.resume().catch(() => {});
   call.inputGain.gain.value = call.muted ? 0 : 1;
+  document.querySelectorAll("audio[id^='audio-']").forEach((a) => a.play().catch(() => {}));
   callRenderSig = "";
   renderCall();
   try { await api("setCall", { code: cur.code, pid: cur.pid, inCall: true, muted: call.muted, voiceMode: call.voiceMode }); pollRoom(); } catch {}
