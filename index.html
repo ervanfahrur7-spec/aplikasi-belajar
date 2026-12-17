@@ -645,6 +645,50 @@
     .brand { flex:none; }
     .header-actions { justify-content:flex-end; flex:1; }
   }
+  /* ===== Pengaturan + Plugin ===== */
+  .pengaturan { width:100%; margin-top:14px; padding-top:12px; border-top:1px solid var(--garis); text-align:left; }
+  .pengaturan h3 { margin:0 0 4px; font-size:16px; }
+  .pengaturan h4 { margin:14px 0 6px; font-size:14px; }
+  .set-baris { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid rgba(13,84,94,.08); }
+  .set-baris .set-teks { flex:1; min-width:0; }
+  .set-baris .set-teks strong { display:block; font-size:14px; }
+  .set-baris .set-teks small { color:var(--teks2); font-size:12px; }
+  .seg-bahasa { display:flex; gap:6px; }
+  .seg-bahasa button { border-radius:999px; padding:7px 12px; font-size:13px; }
+  .seg-bahasa button.aktif { background:linear-gradient(135deg,#0d9488,#0891b2); color:#fff; border-color:transparent; font-weight:700; }
+  .saklar { position:relative; width:48px; height:28px; flex:none; }
+  .saklar input { opacity:0; width:100%; height:100%; margin:0; cursor:pointer; position:absolute; inset:0; z-index:2; }
+  .saklar i { position:absolute; inset:0; border-radius:999px; background:rgba(13,84,94,.25); transition:background .2s; }
+  .saklar i::after { content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%;
+    background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.25); transition:transform .2s; }
+  .saklar input:checked + i { background:linear-gradient(135deg,#0d9488,#10b981); }
+  .saklar input:checked + i::after { transform:translateX(20px); }
+  .plugin-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:12px 0; }
+  .plugin-kartu { text-align:left; padding:14px; border-radius:18px; }
+  .plugin-kartu strong { display:block; font-size:15px; margin-bottom:3px; }
+  .plugin-kartu small { color:var(--teks2); font-size:12px; }
+  .plugin-kartu.aktif { outline:2px solid #0d9488; }
+  .poster-wrap { display:grid; grid-template-columns:1fr; gap:14px; }
+  @media (min-width:760px) { .poster-wrap { grid-template-columns:minmax(0,1fr) 320px; align-items:start; } }
+  .poster-canvas-box { background:rgba(255,255,255,.55); border:1px solid var(--garis); border-radius:18px; padding:10px; text-align:center; }
+  #posterCanvas { max-width:100%; max-height:70vh; width:auto; height:auto; border-radius:10px; box-shadow:0 8px 24px rgba(12,74,80,.25); }
+  .poster-templates { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  .poster-templates button { border-radius:14px; padding:8px 10px; font-size:13px; }
+  .poster-templates button.aktif { outline:2px solid #0d9488; font-weight:700; }
+  .poster-templates .tpl-dot { display:inline-block; width:14px; height:14px; border-radius:4px; vertical-align:-2px; margin-right:6px; }
+  .swatch-row { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 2px; }
+  .swatch { width:34px; height:34px; border-radius:50%; padding:0; border:2px solid rgba(255,255,255,.9);
+    box-shadow:0 1px 5px rgba(12,74,80,.35); cursor:pointer; }
+  .swatch.aktif { outline:3px solid #0f2a2e; outline-offset:1px; }
+  .kalk-layar { font-size:26px; font-weight:700; text-align:right; padding:14px; border-radius:14px;
+    background:rgba(240,253,250,.9); border:1px solid var(--garis); min-height:34px; word-break:break-all; }
+  .kalk-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:10px; }
+  .kalk-grid button { padding:13px 0; font-size:16px; border-radius:14px; }
+  .tool-angka { font-size:34px; font-weight:800; text-align:center; padding:10px 0; font-variant-numeric:tabular-nums; }
+  .tool-stat { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-top:10px; }
+  .tool-stat div { background:rgba(240,253,250,.85); border:1px solid var(--garis); border-radius:14px; padding:10px; text-align:center; }
+  .tool-stat b { display:block; font-size:20px; }
+  .tool-stat small { color:var(--teks2); }
 </style>
 </head>
 <body>
@@ -683,6 +727,7 @@
   <section id="view-tutor">
     <div class="chatbar">
       <button onclick="toggleChatDrawer(true)" aria-label="Buka riwayat chat">☰ Riwayat</button>
+      <button id="btnPluginChat" class="hidden" onclick="bukaPlugin()">Plugin</button>
       <span class="chatbar-title" id="chatAktifJudul">Chat baru</span>
       <button class="primary" onclick="newChat()">+ Chat baru</button>
     </div>
@@ -1027,6 +1072,14 @@
     <input id="noteSearch" placeholder="Cari catatan..." oninput="renderNotes()">
     <div id="noteList" style="margin-top:12px"></div>
   </section>
+
+  <!-- PLUGIN -->
+  <section id="view-plugin" class="hidden">
+    <h2>Plugin</h2>
+    <p class="muted">Alat tambahan yang kamu aktifkan di Pengaturan profil. Semua jalan di perangkat ini.</p>
+    <div class="plugin-grid" id="pluginGrid"></div>
+    <div id="pluginIsi"></div>
+  </section>
 </main>
 <script>
 "use strict";
@@ -1037,7 +1090,47 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-let akun = store.get("ab_session", null); // {token, user:{name,email,picture}}
+function bacaSesiTersimpan() {
+  let sesi = store.get("ab_session", null);
+  if (sesi && sesi.token) return sesi;
+  try {
+    const m = document.cookie.match(/(?:^|; )ab_session=([^;]*)/);
+    if (m) {
+      sesi = JSON.parse(decodeURIComponent(m[1]));
+      if (sesi && sesi.token) {
+        try { localStorage.setItem("ab_session", JSON.stringify(sesi)); } catch (e) {}
+        return sesi;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+function simpanSesi(sesi) {
+  const teks = JSON.stringify(sesi);
+  try { localStorage.setItem("ab_session", teks); }
+  catch (e) {
+    // localStorage penuh (mis. foto soal di riwayat): buang gambar lama lalu coba lagi,
+    // sesi login lebih penting daripada foto lama.
+    try {
+      const chats = store.get("ab_tutor_chats", []);
+      if (Array.isArray(chats)) {
+        chats.forEach((c) => (c.messages || []).forEach((m) => { delete m.img; }));
+        localStorage.setItem("ab_tutor_chats", JSON.stringify(chats));
+      }
+      localStorage.setItem("ab_session", teks);
+    } catch (e2) {}
+  }
+  try {
+    document.cookie = "ab_session=" + encodeURIComponent(teks) +
+      "; Max-Age=" + (30 * 24 * 60 * 60) + "; Path=/; SameSite=Lax" +
+      (location.protocol === "https:" ? "; Secure" : "");
+  } catch (e) {}
+}
+function hapusSesi() {
+  try { localStorage.removeItem("ab_session"); } catch (e) {}
+  try { document.cookie = "ab_session=; Max-Age=0; Path=/; SameSite=Lax"; } catch (e) {}
+}
+let akun = bacaSesiTersimpan(); // {token, user:{name,email,picture}}
 // Deklarasi ini harus di atas: inisialisasi awal (showView -> renderTarget ->
 // streak, renderAkun, proses hash login Google) berjalan sebelum bagian
 // streak/akun di bawah, jadi const/let di sana kena TDZ dan menghentikan
@@ -1050,6 +1143,21 @@ let sinkronJalan = false;
 let sinkronTimer = null;
 let menerapkanDataServer = false;
 const KUNCI_SINKRON = ["ab_tutor_chats", "ab_flashcards", "ab_notes", "ab_schedules", "ab_belajar"];
+const PLUGIN_DEF = [
+  { id: "poster", nama: "Pembuat Poster", desc: "Buat poster ala Canva, unduh PNG" },
+  { id: "kalkulator", nama: "Kalkulator", desc: "Kalkulator ilmiah sederhana" },
+  { id: "katakata", nama: "Penghitung Kata", desc: "Hitung kata, kalimat, karakter" },
+  { id: "timer", nama: "Timer & Stopwatch", desc: "Hitung mundur dan stopwatch" },
+  { id: "konverter", nama: "Konverter Satuan", desc: "Panjang, berat, suhu" },
+];
+let pluginTerbuka = "poster";
+let posterState = { template: "pengumuman", ukuran: "persegi", judul: "PENGUMUMAN",
+  subjudul: "Untuk semua siswa", isi: "Tulis isi poster di sini.\nSingkat, jelas, dan menarik.",
+  detail: "Senin, 08.00 WIB • Aula Sekolah", warna: "", ukuranJudul: 100, rata: "center", gambar: null };
+let kalkExpr = "";
+let swJalan = false, swMulai = 0, swTotal = 0, swTimer = null;
+let tmSisa = 0, tmTimer = null;
+
 let tutorMenunggu = ""; // teks indikator saat menunggu jawaban tutor
 let akunPunyaKunci = false; // kunci Groq di akun
 let akunPunyaKunciGemini = false;
@@ -1160,6 +1268,7 @@ async function deleteOwnKey(provider) {
 
 async function api(action, data) {
   const payload = Object.assign({ action }, data || {});
+  payload.bahasa = bahasaApp();
   if (["tutor", "sendMessage", "createQuiz", "fotoSoal", "buatFlashcard"].includes(action)) {
     const sesi = store.get("ab_session", null);
     if (sesi && sesi.token) payload.sessionToken = sesi.token;
@@ -1200,7 +1309,7 @@ function setTampilan(mode) {
 setTampilan(store.get("ab_tampilan", "polos"));
 
 function showView(view) {
-  ["tutor", "diskusi", "flashcard", "fokus", "jadwal", "catatan"].forEach((v) =>
+  ["tutor", "diskusi", "flashcard", "fokus", "jadwal", "catatan", "plugin"].forEach((v) =>
     $("view-" + v).classList.toggle("hidden", v !== view));
   document.querySelectorAll("nav.main button").forEach((b) =>
     b.classList.toggle("aktif", b.dataset.view === view));
@@ -1210,6 +1319,7 @@ function showView(view) {
   if (view === "jadwal") renderSchedules();
   if (view === "catatan") renderNotes();
   if (view === "diskusi") renderMyRooms();
+  if (view === "plugin") renderPlugin();
 }
 showView("tutor");
 renderOwnKey();
@@ -3815,6 +3925,7 @@ function renderAkun() {
       '<button type="button" id="btnGoogleManual" class="primary btn-google-manual" onclick="masukGoogle()">Masuk dengan Google</button>';
     pasangTombolGoogle();
   }
+  box.innerHTML += pengaturanHtml();
   renderOwnKey();
 }
 function siapkanLoginGoogle() {
@@ -3890,7 +4001,7 @@ function prosesHashLoginGoogle() {
       const r = await api("loginGoogleToken", { accessToken: accessToken });
       akun = { token: r.sessionToken, user: r.user };
       tandaiKunciAkun(r);
-      store.set("ab_session", akun);
+      simpanSesi(akun);
       renderAkun();
       statusAkun("Berhasil masuk sebagai " + (r.user.name || r.user.email || "akun Google") +
         ". Data tersinkron ke akunmu.");
@@ -3907,7 +4018,7 @@ function prosesHashLoginGoogle() {
 async function keluarAkun() {
   const token = akun && akun.token;
   akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
-  try { localStorage.removeItem("ab_session"); } catch {}
+  hapusSesi();
   renderAkun();
   statusAkun("Sudah keluar. Data di perangkat ini tetap ada.");
   if (token) { try { await api("logout", { sessionToken: token }); } catch {} }
@@ -3956,6 +4067,7 @@ function dataSinkronLokal() {
                streakBannerMilestone: belajar.streakBannerMilestone || null,
                streakInit: Boolean(belajar.streakInit),
                updatedAt: belajar.updatedAt || 0 },
+    pengaturan: pengaturanData(),
   };
 }
 function gabungPerId(lokal, server, capWaktu) {
@@ -4018,7 +4130,11 @@ function gabungData(lokal, server) {
     ? lokal.activeChatId
     : (chats.some((c) => c.id === server.activeChatId) ? server.activeChatId
        : (chats[0] && chats[0].id) || "");
-  return { v: 1, chats, activeChatId, flashcards, notes, schedules, belajar };
+  const pengaturan = !server.pengaturan ? lokal.pengaturan
+    : !lokal.pengaturan ? server.pengaturan
+    : ((lokal.pengaturan.updatedAt || 0) >= (server.pengaturan.updatedAt || 0)
+       ? lokal.pengaturan : server.pengaturan);
+  return { v: 1, chats, activeChatId, flashcards, notes, schedules, belajar, pengaturan };
 }
 function terapkanDataSinkron(data) {
   menerapkanDataServer = true;
@@ -4065,6 +4181,10 @@ function terapkanDataSinkron(data) {
   } finally {
     menerapkanDataServer = false;
   }
+  if (data.pengaturan) {
+    store.set("ab_pengaturan", data.pengaturan);
+    terapkanBahasa(); perbaruiTombolPlugin(); renderPlugin();
+  }
   renderFlashcards(); renderNotes(); renderSchedules(); renderTarget();
 }
 async function sinkronSekarang() {
@@ -4078,9 +4198,9 @@ async function sinkronSekarang() {
     await dorongDataSinkron();
     statusAkun("Data tersinkron ke akunmu.");
   } catch (e) {
-    if (/Sesi masuk|Belum masuk/.test(e.message || "")) {
+    if (e && e.status === 401) {
       akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
-      try { localStorage.removeItem("ab_session"); } catch {}
+      hapusSesi();
       renderAkun();
       statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
     } else {
@@ -4156,7 +4276,7 @@ if (!hashLoginDitangani && akun && akun.token) {
   api("me", { sessionToken: akun.token }).then(async (r) => {
     akun.user = r.user;
     tandaiKunciAkun(r);
-    store.set("ab_session", akun);
+    simpanSesi(akun);
     renderAkun();
     await sinkronSekarang();
     await unggahKunciLokalKeAkun();
@@ -4166,12 +4286,530 @@ if (!hashLoginDitangani && akun && akun.token) {
     // Error jaringan/server sesaat tidak boleh membuat pengguna login ulang.
     if (e && e.status === 401) {
       akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
-      try { localStorage.removeItem("ab_session"); } catch {}
+      hapusSesi();
       renderAkun();
       statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
     }
   });
 }
+
+
+// ---------- Pengaturan + Plugin + Bahasa ----------
+function pengaturanData() {
+  const d = store.get("ab_pengaturan", null) || {};
+  return { bahasa: d.bahasa === "en" ? "en" : "id",
+    plugin: Object.assign({ poster: true }, d.plugin || {}),
+    updatedAt: d.updatedAt || 0 };
+}
+function simpanPengaturan(d) {
+  d.updatedAt = Date.now();
+  store.set("ab_pengaturan", d);
+  if (typeof jadwalkanSinkron === "function") jadwalkanSinkron();
+}
+function bahasaApp() { return pengaturanData().bahasa; }
+function pluginAktif(id) { return pengaturanData().plugin[id] === true; }
+function setPlugin(id, nyala) {
+  const d = pengaturanData(); d.plugin[id] = Boolean(nyala); simpanPengaturan(d);
+  perbaruiTombolPlugin(); renderPlugin();
+  if (nyala) pluginTerbuka = id;
+}
+function setBahasa(b) {
+  const d = pengaturanData(); d.bahasa = b === "en" ? "en" : "id"; simpanPengaturan(d);
+  renderAkun(); renderPlugin(); terapkanBahasa();
+}
+function setTargetHarian(v) {
+  const n = Math.max(5, Math.min(600, parseInt(v, 10) || 30));
+  const d = studyData(); d.target = n; saveStudyData(d); renderTarget();
+}
+function pengaturanHtml() {
+  const d = pengaturanData();
+  const tampilan = store.get("ab_tampilan", "polos");
+  let h = '<div class="pengaturan"><h3>Pengaturan</h3>';
+  h += '<div class="set-baris"><div class="set-teks"><strong>Bahasa / Language</strong>' +
+    '<small>Bahasa tampilan dan jawaban Tutor AI</small></div>' +
+    '<div class="seg-bahasa">' +
+    '<button class="' + (d.bahasa === "id" ? "aktif" : "") + '" onclick="setBahasa(\'id\')">Indonesia</button>' +
+    '<button class="' + (d.bahasa === "en" ? "aktif" : "") + '" onclick="setBahasa(\'en\')">English</button>' +
+    '</div></div>';
+  h += '<div class="set-baris"><div class="set-teks"><strong>Tampilan</strong>' +
+    '<small>Polos yang tenang, atau Warna yang ceria</small></div>' +
+    '<div class="seg-bahasa">' +
+    '<button class="' + (tampilan !== "warna" ? "aktif" : "") + '" onclick="setTampilan(\'polos\');renderAkun()">Polos</button>' +
+    '<button class="' + (tampilan === "warna" ? "aktif" : "") + '" onclick="setTampilan(\'warna\');renderAkun()">Warna</button>' +
+    '</div></div>';
+  h += '<div class="set-baris"><div class="set-teks"><strong>Target belajar harian</strong>' +
+    '<small>Menit per hari buat streak</small></div>' +
+    '<input type="number" min="5" max="600" step="5" value="' + (studyData().target || 30) +
+    '" style="width:84px" onchange="setTargetHarian(this.value)" aria-label="Target belajar harian (menit)"></div>';
+  h += '<h4>Plugin</h4><p class="muted" style="margin:0 0 4px">Aktifkan alat tambahan, lalu buka dari tombol Plugin di halaman Chat.</p>';
+  PLUGIN_DEF.forEach((p) => {
+    h += '<div class="set-baris"><div class="set-teks"><strong>' + esc(p.nama) + '</strong>' +
+      '<small>' + esc(p.desc) + '</small></div>' +
+      (d.plugin[p.id] ? '<button onclick="bukaPlugin(\'' + p.id + '\')">Buka</button>' : '') +
+      '<label class="saklar"><input type="checkbox" ' + (d.plugin[p.id] ? "checked" : "") +
+      ' onchange="setPlugin(\'' + p.id + '\', this.checked); renderAkun()" aria-label="Aktifkan ' + esc(p.nama) + '"><i></i></label></div>';
+  });
+  h += '</div>';
+  return h;
+}
+function perbaruiTombolPlugin() {
+  const ada = PLUGIN_DEF.some((p) => pluginAktif(p.id));
+  const b = $("btnPluginChat");
+  if (b) b.classList.toggle("hidden", !ada);
+}
+function bukaPlugin(id) {
+  if (id) pluginTerbuka = id;
+  togglePanelAkun(false);
+  showView("plugin");
+}
+function renderPlugin() {
+  const grid = $("pluginGrid"), isi = $("pluginIsi");
+  if (!grid || !isi) return;
+  const aktif = PLUGIN_DEF.filter((p) => pluginAktif(p.id));
+  if (!aktif.length) {
+    grid.innerHTML = "";
+    isi.innerHTML = '<div class="card"><p class="muted" style="margin:0">Belum ada plugin aktif. Aktifkan dulu di Pengaturan profil (tap foto profil / Akun).</p></div>';
+    return;
+  }
+  if (!aktif.some((p) => p.id === pluginTerbuka)) pluginTerbuka = aktif[0].id;
+  grid.innerHTML = aktif.map((p) =>
+    '<button class="plugin-kartu' + (p.id === pluginTerbuka ? " aktif" : "") +
+    '" onclick="pluginTerbuka=\'' + p.id + '\';renderPlugin()"><strong>' + esc(p.nama) +
+    '</strong><small>' + esc(p.desc) + '</small></button>').join("");
+  const fn = { poster: posterHtml, kalkulator: kalkHtml, katakata: kataHtml,
+    timer: timerHtml, konverter: konvHtml }[pluginTerbuka];
+  isi.innerHTML = fn ? fn() : "";
+  if (pluginTerbuka === "poster") gambarPoster();
+  if (pluginTerbuka === "konverter") konvSatuan();
+  terapkanBahasa();
+}
+
+// ----- Plugin: Pembuat Poster -----
+const POSTER_TEMPLATE = [
+  { id: "pengumuman", nama: "Pengumuman", c1: "#0f766e", c2: "#0891b2", aksen: "#99f6e4",
+    judul: "PENGUMUMAN", sub: "Untuk semua siswa", isi: "Tulis isi pengumuman di sini.\nSingkat, jelas, dan menarik.", detail: "Senin, 08.00 WIB • Aula Sekolah" },
+  { id: "lomba", nama: "Lomba", c1: "#065f46", c2: "#10b981", aksen: "#fde68a",
+    judul: "LOMBA CERDAS CERMAT", sub: "Antar kelas • Hadiah menarik!", isi: "Daftarkan tim terbaikmu sekarang.\nKuota terbatas, jangan sampai ketinggalan!", detail: "Sabtu, 09.00 WIB • Lapangan Sekolah" },
+  { id: "jadwal", nama: "Jadwal", c1: "#155e75", c2: "#06b6d4", aksen: "#a5f3fc",
+    judul: "JADWAL BELAJAR", sub: "Minggu ini", isi: "Senin — Matematika\nRabu — Bahasa Inggris\nJumat — IPA", detail: "19.00 – 20.30 WIB • Ruang Kelas" },
+  { id: "motivasi", nama: "Motivasi", c1: "#134e4a", c2: "#14b8a6", aksen: "#ccfbf1",
+    judul: "TERUS BELAJAR", sub: "Sedikit tiap hari, lama-lama jadi bukit", isi: "\"Kesuksesan adalah hasil dari\nkebiasaan kecil yang diulang setiap hari.\"", detail: "— Semangat hari ini —" },
+  { id: "acara", nama: "Acara", c1: "#0e7490", c2: "#2dd4bf", aksen: "#fef9c3",
+    judul: "PENTAS SENI", sub: "Saksikan penampilan terbaik kami", isi: "Musik, tari, dan drama\noleh siswa-siswi berbakat.", detail: "Jumat, 19.00 WIB • Aula Utama" },
+  { id: "promo", nama: "Promo", c1: "#047857", c2: "#84cc16", aksen: "#fef08a",
+    judul: "PROMO SPESIAL", sub: "Diskon sampai 50%", isi: "Belajar lebih hemat minggu ini.\nSyarat dan ketentuan berlaku.", detail: "Hanya sampai akhir bulan!" },
+];
+const POSTER_UKURAN = { persegi: [1080, 1080], story: [1080, 1920], a4: [1240, 1754] };
+const POSTER_WARNA = ["", "#0f766e", "#0891b2", "#065f46", "#155e75", "#b45309", "#be123c", "#1e3a5f", "#111827", "#f0fdfa"];
+function posterTemplate() { return POSTER_TEMPLATE.find((t) => t.id === posterState.template) || POSTER_TEMPLATE[0]; }
+function posterPilihTemplate(id) {
+  const t = POSTER_TEMPLATE.find((x) => x.id === id); if (!t) return;
+  posterState.template = id; posterState.judul = t.judul; posterState.subjudul = t.sub;
+  posterState.isi = t.isi; posterState.detail = t.detail; posterState.warna = "";
+  renderPlugin();
+}
+function posterSet(k, v) { posterState[k] = v; gambarPoster(); }
+function posterGambarDariFile(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => { posterState.gambar = img; gambarPoster(); };
+  img.src = URL.createObjectURL(f);
+}
+function posterHtml() {
+  const s = posterState;
+  let h = '<div class="card"><h3>Pembuat Poster</h3><p class="muted">Pilih template, edit teksnya, lalu unduh PNG. Semua di perangkat ini.</p>';
+  h += '<label>Template</label><div class="poster-templates">' + POSTER_TEMPLATE.map((t) =>
+    '<button class="' + (t.id === s.template ? "aktif" : "") + '" onclick="posterPilihTemplate(\'' + t.id + '\')">' +
+    '<span class="tpl-dot" style="background:linear-gradient(135deg,' + t.c1 + ',' + t.c2 + ')"></span>' + t.nama + '</button>').join("") + '</div>';
+  h += '<div class="poster-wrap"><div class="poster-canvas-box"><canvas id="posterCanvas" width="1080" height="1080"></canvas>' +
+    '<div style="margin-top:10px"><button class="primary" onclick="unduhPoster()">Unduh PNG</button></div></div><div>';
+  h += '<label>Ukuran poster</label><select onchange="posterSet(\'ukuran\', this.value)">' +
+    '<option value="persegi"' + (s.ukuran === "persegi" ? " selected" : "") + '>Persegi 1080×1080</option>' +
+    '<option value="story"' + (s.ukuran === "story" ? " selected" : "") + '>Story 1080×1920</option>' +
+    '<option value="a4"' + (s.ukuran === "a4" ? " selected" : "") + '>A4 portrait</option></select>';
+  h += '<label>Judul</label><input value="' + esc(s.judul) + '" oninput="posterSet(\'judul\', this.value)">';
+  h += '<label>Subjudul</label><input value="' + esc(s.subjudul) + '" oninput="posterSet(\'subjudul\', this.value)">';
+  h += '<label>Isi</label><textarea rows="4" oninput="posterSet(\'isi\', this.value)">' + esc(s.isi) + '</textarea>';
+  h += '<label>Tanggal / tempat</label><input value="' + esc(s.detail) + '" oninput="posterSet(\'detail\', this.value)">';
+  h += '<label>Warna latar</label><div class="swatch-row">' + POSTER_WARNA.map((c) =>
+    '<button class="swatch' + (s.warna === c ? " aktif" : "") + '" title="' + (c || "Warna template") +
+    '" style="background:' + (c || "linear-gradient(135deg,#0f766e,#2dd4bf)") +
+    '" onclick="posterState.warna=\'' + c + '\';renderPlugin()" aria-label="Warna latar ' + (c || "template") + '"></button>').join("") + '</div>';
+  h += '<label>Ukuran teks judul</label><input type="range" min="60" max="160" value="' + s.ukuranJudul +
+    '" oninput="posterSet(\'ukuranJudul\', Number(this.value))" style="width:100%">';
+  h += '<label>Rata teks</label><div class="seg-bahasa">' +
+    ["left", "center", "right"].map((a) =>
+      '<button class="' + (s.rata === a ? "aktif" : "") + '" onclick="posterState.rata=\'' + a + '\';renderPlugin()">' +
+      ({ left: "Kiri", center: "Tengah", right: "Kanan" }[a]) + '</button>').join("") + '</div>';
+  h += '<label>Gambar latar (opsional)</label><input type="file" accept="image/*" onchange="posterGambarDariFile(this)">';
+  if (s.gambar) h += '<button onclick="posterState.gambar=null;renderPlugin()">Hapus gambar latar</button>';
+  h += '</div></div></div>';
+  return h;
+}
+function bungkusTeks(ctx, teks, maksLebar) {
+  const baris = [];
+  String(teks || "").split("\n").forEach((par) => {
+    const kata = par.split(/\s+/).filter(Boolean);
+    if (!kata.length) { baris.push(""); return; }
+    let kini = kata[0];
+    for (let i = 1; i < kata.length; i++) {
+      if (ctx.measureText(kini + " " + kata[i]).width <= maksLebar) kini += " " + kata[i];
+      else { baris.push(kini); kini = kata[i]; }
+    }
+    baris.push(kini);
+  });
+  return baris;
+}
+function gambarPoster() {
+  const cv = $("posterCanvas"); if (!cv) return;
+  const s = posterState, t = posterTemplate();
+  const [W, H] = POSTER_UKURAN[s.ukuran] || POSTER_UKURAN.persegi;
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d");
+  const terang = s.warna === "#f0fdfa";
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, s.warna || t.c1); grad.addColorStop(1, s.warna || t.c2);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  if (s.gambar) {
+    const g = s.gambar, skala = Math.max(W / g.width, H / g.height);
+    const gw = g.width * skala, gh = g.height * skala;
+    ctx.save(); ctx.globalAlpha = 0.45;
+    ctx.drawImage(g, (W - gw) / 2, (H - gh) / 2, gw, gh); ctx.restore();
+    ctx.fillStyle = terang ? "rgba(240,253,250,.55)" : "rgba(4,47,46,.45)";
+    ctx.fillRect(0, 0, W, H);
+  }
+  // Ornamen lingkaran
+  ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = t.aksen;
+  ctx.beginPath(); ctx.arc(W * 0.92, H * 0.06, W * 0.28, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(W * 0.04, H * 0.97, W * 0.24, 0, 7); ctx.fill();
+  ctx.restore();
+  const margin = W * 0.09, maksLebar = W - margin * 2;
+  const x = s.rata === "left" ? margin : s.rata === "right" ? W - margin : W / 2;
+  ctx.textAlign = s.rata; ctx.textBaseline = "top";
+  const warnaTeks = terang ? "#0f2a2e" : "#ffffff";
+  let y = H * 0.10;
+  // Garis aksen
+  ctx.fillStyle = t.aksen;
+  const garisW = W * 0.16;
+  ctx.fillRect(s.rata === "left" ? margin : s.rata === "right" ? W - margin - garisW : W / 2 - garisW / 2, y, garisW, Math.max(8, H * 0.008));
+  y += H * 0.035;
+  const ukuranJudul = (W * 0.085) * (s.ukuranJudul / 100);
+  ctx.fillStyle = warnaTeks;
+  ctx.font = "800 " + ukuranJudul + "px system-ui, sans-serif";
+  bungkusTeks(ctx, s.judul, maksLebar).forEach((b) => { ctx.fillText(b, x, y); y += ukuranJudul * 1.12; });
+  y += H * 0.015;
+  ctx.font = "600 " + (W * 0.038) + "px system-ui, sans-serif";
+  ctx.fillStyle = terang ? "#0f766e" : t.aksen;
+  bungkusTeks(ctx, s.subjudul, maksLebar).forEach((b) => { ctx.fillText(b, x, y); y += W * 0.05; });
+  y += H * 0.04;
+  ctx.font = "400 " + (W * 0.036) + "px system-ui, sans-serif";
+  ctx.fillStyle = warnaTeks;
+  bungkusTeks(ctx, s.isi, maksLebar).forEach((b) => { ctx.fillText(b, x, y); y += W * 0.052; });
+  // Detail di bawah dalam pil
+  ctx.font = "700 " + (W * 0.034) + "px system-ui, sans-serif";
+  const detail = s.detail || "";
+  const dw = Math.min(maksLebar, ctx.measureText(detail).width + W * 0.07);
+  const dh = W * 0.075, dy = H - H * 0.07 - dh;
+  const dx = s.rata === "left" ? margin : s.rata === "right" ? W - margin - dw : W / 2 - dw / 2;
+  ctx.fillStyle = terang ? "#0f766e" : "rgba(255,255,255,.92)";
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(dx, dy, dw, dh, dh / 2); else ctx.rect(dx, dy, dw, dh);
+  ctx.fill();
+  ctx.fillStyle = terang ? "#ffffff" : "#0f2a2e";
+  ctx.textAlign = "center";
+  ctx.fillText(detail, dx + dw / 2, dy + dh / 2 - W * 0.017, dw - W * 0.04);
+}
+function unduhPoster() {
+  const cv = $("posterCanvas"); if (!cv) return;
+  const nama = "poster-" + (posterState.judul || "poster").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) + ".png";
+  if (cv.toBlob) cv.toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = nama; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, "image/png");
+  else { const a = document.createElement("a"); a.href = cv.toDataURL("image/png"); a.download = nama; a.click(); }
+}
+
+// ----- Plugin: Kalkulator -----
+function kalkHtml() {
+  const tombol = ["C", "(", ")", "÷", "7", "8", "9", "×", "4", "5", "6", "−",
+    "1", "2", "3", "+", "0", ".", "%", "=", "√", "^", "π", "⌫"];
+  return '<div class="card"><h3>Kalkulator</h3>' +
+    '<div class="kalk-layar" id="kalkLayar">' + esc(kalkExpr || "0") + '</div>' +
+    '<div class="kalk-grid">' + tombol.map((t) =>
+      '<button onclick="kalkTekan(\'' + t + '\')">' + t + '</button>').join("") + '</div>' +
+    '<p class="muted">Contoh: √(9)+2^3, 50% dari 200 ditulis 50%×200.</p></div>';
+}
+function kalkTekan(t) {
+  if (t === "C") kalkExpr = "";
+  else if (t === "⌫") kalkExpr = kalkExpr.slice(0, -1);
+  else if (t === "=") {
+    try { kalkExpr = String(Math.round(hitungExpr(kalkExpr) * 1e10) / 1e10); }
+    catch (e) { kalkExpr = "Error"; }
+  } else kalkExpr = (kalkExpr === "Error" ? "" : kalkExpr) + t;
+  const el = $("kalkLayar"); if (el) el.textContent = kalkExpr || "0";
+}
+function hitungExpr(expr) {
+  const s = String(expr).replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-")
+    .replace(/π/g, "(" + Math.PI + ")").replace(/√/g, "sqrt").replace(/%/g, "/100");
+  const token = s.match(/(\d+\.?\d*|\.\d+|sqrt|[+\-*/^()])/g);
+  if (!token || token.join("") !== s.replace(/\s/g, "")) throw new Error("format");
+  let pos = 0;
+  const intip = () => token[pos];
+  function primer() {
+    const t = token[pos++];
+    if (t === "(") { const v = tambah(); if (token[pos++] !== ")") throw new Error("kurung"); return v; }
+    if (t === "sqrt") return Math.sqrt(primer());
+    if (t === "-") return -primer();
+    if (t === "+") return primer();
+    const n = Number(t);
+    if (isNaN(n)) throw new Error("angka");
+    return n;
+  }
+  function pangkat() { let v = primer(); while (intip() === "^") { pos++; v = Math.pow(v, pangkat()); } return v; }
+  function kali() { let v = pangkat(); while (intip() === "*" || intip() === "/") { const op = token[pos++]; const r = pangkat(); v = op === "*" ? v * r : v / r; } return v; }
+  function tambah() { let v = kali(); while (intip() === "+" || intip() === "-") { const op = token[pos++]; const r = kali(); v = op === "+" ? v + r : v - r; } return v; }
+  const hasil = tambah();
+  if (pos !== token.length || !isFinite(hasil)) throw new Error("hasil");
+  return hasil;
+}
+// ----- Plugin: Penghitung Kata -----
+function kataHtml() {
+  return '<div class="card"><h3>Penghitung Kata</h3>' +
+    '<textarea id="kataTeks" rows="7" placeholder="Tempel atau tulis teks di sini..." oninput="hitungKata()"></textarea>' +
+    '<div class="tool-stat">' +
+    '<div><b id="kataJml">0</b><small>Kata</small></div>' +
+    '<div><b id="kataKalimat">0</b><small>Kalimat</small></div>' +
+    '<div><b id="kataKarakter">0</b><small>Karakter</small></div>' +
+    '<div><b id="kataParagraf">0</b><small>Paragraf</small></div>' +
+    '<div><b id="kataBaca">0 dtk</b><small>Perkiraan baca</small></div></div></div>';
+}
+function hitungKata() {
+  const teks = ($("kataTeks") || {}).value || "";
+  const kata = teks.trim() ? teks.trim().split(/\s+/).length : 0;
+  const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+  set("kataJml", kata);
+  set("kataKalimat", (teks.match(/[^.!?]+[.!?]+/g) || []).length || (kata ? 1 : 0));
+  set("kataKarakter", teks.length);
+  set("kataParagraf", teks.trim() ? teks.trim().split(/\n\s*\n/).length : 0);
+  const detik = Math.round(kata / 200 * 60);
+  set("kataBaca", detik < 60 ? detik + " dtk" : Math.floor(detik / 60) + " mnt " + (detik % 60) + " dtk");
+}
+// ----- Plugin: Timer & Stopwatch -----
+function fmtWaktu(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(total / 60), d = total % 60;
+  return String(m).padStart(2, "0") + ":" + String(d).padStart(2, "0");
+}
+function timerHtml() {
+  return '<div class="card"><h3>Stopwatch</h3><div class="tool-angka" id="swAngka">' + fmtWaktu(swTotal) + '</div>' +
+    '<div class="row" style="justify-content:center"><button class="primary" onclick="swToggle()">' +
+    (swJalan ? "Jeda" : "Mulai") + '</button><button onclick="swReset()">Reset</button></div></div>' +
+    '<div class="card"><h3>Timer hitung mundur</h3><div class="tool-angka" id="tmAngka">' + fmtWaktu(tmSisa * 1000) + '</div>' +
+    '<label>Menit</label><input id="tmMenit" type="number" min="1" max="180" value="25">' +
+    '<div class="row" style="justify-content:center;margin-top:8px">' +
+    '<button class="primary" onclick="tmMulai()">Mulai timer</button>' +
+    '<button onclick="tmBerhenti()">Berhenti</button></div></div>';
+}
+function swToggle() {
+  if (swJalan) { swTotal += Date.now() - swMulai; swJalan = false; clearInterval(swTimer); }
+  else {
+    swJalan = true; swMulai = Date.now();
+    swTimer = setInterval(() => { const e = $("swAngka"); if (e) e.textContent = fmtWaktu(swTotal + Date.now() - swMulai); }, 250);
+  }
+  renderPlugin();
+}
+function swReset() { swJalan = false; swTotal = 0; clearInterval(swTimer); renderPlugin(); }
+function tmMulai() {
+  tmBerhenti();
+  tmSisa = Math.max(1, parseInt(($("tmMenit") || {}).value, 10) || 25) * 60;
+  const tampil = () => { const e = $("tmAngka"); if (e) e.textContent = fmtWaktu(tmSisa * 1000); };
+  tampil();
+  tmTimer = setInterval(() => {
+    tmSisa--; tampil();
+    if (tmSisa <= 0) {
+      tmBerhenti();
+      try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+      alert(bahasaApp() === "en" ? "Time is up!" : "Waktunya habis!");
+    }
+  }, 1000);
+}
+function tmBerhenti() { if (tmTimer) clearInterval(tmTimer); tmTimer = null; }
+// ----- Plugin: Konverter Satuan -----
+const KONV = {
+  panjang: { nama: "Panjang", satuan: { mm: 0.001, cm: 0.01, m: 1, km: 1000, inci: 0.0254, kaki: 0.3048 } },
+  berat: { nama: "Berat", satuan: { mg: 0.000001, g: 0.001, kg: 1, ton: 1000, pon: 0.453592 } },
+  suhu: { nama: "Suhu", satuan: { "°C": "c", "°F": "f", K: "k" } },
+};
+function konvHtml() {
+  const kat = Object.keys(KONV).map((k) =>
+    '<option value="' + k + '">' + KONV[k].nama + '</option>').join("");
+  return '<div class="card"><h3>Konverter Satuan</h3>' +
+    '<label>Kategori</label><select id="konvKat" onchange="konvSatuan()">' + kat + '</select>' +
+    '<label>Nilai</label><input id="konvNilai" type="number" value="1" oninput="konvHitung()">' +
+    '<div class="row"><div style="flex:1"><label>Dari</label><select id="konvDari" onchange="konvHitung()"></select></div>' +
+    '<div style="flex:1"><label>Ke</label><select id="konvKe" onchange="konvHitung()"></select></div></div>' +
+    '<div class="tool-angka" id="konvHasil" style="font-size:26px">—</div></div>';
+}
+function konvSatuan() {
+  const kat = ($("konvKat") || {}).value || "panjang";
+  const opsi = Object.keys(KONV[kat].satuan).map((u) => '<option>' + u + '</option>').join("");
+  if ($("konvDari")) $("konvDari").innerHTML = opsi;
+  if ($("konvKe")) { $("konvKe").innerHTML = opsi; $("konvKe").selectedIndex = Math.min(2, Object.keys(KONV[kat].satuan).length - 1); }
+  konvHitung();
+}
+function konvHitung() {
+  const kat = ($("konvKat") || {}).value || "panjang";
+  const nilai = parseFloat(($("konvNilai") || {}).value);
+  const dari = ($("konvDari") || {}).value, ke = ($("konvKe") || {}).value;
+  const el = $("konvHasil"); if (!el || isNaN(nilai) || !dari || !ke) return;
+  let hasil;
+  if (kat === "suhu") {
+    const c = dari === "°C" ? nilai : dari === "°F" ? (nilai - 32) * 5 / 9 : nilai - 273.15;
+    hasil = ke === "°C" ? c : ke === "°F" ? c * 9 / 5 + 32 : c + 273.15;
+  } else hasil = nilai * KONV[kat].satuan[dari] / KONV[kat].satuan[ke];
+  el.textContent = nilai + " " + dari + " = " + (Math.round(hasil * 1e6) / 1e6) + " " + ke;
+}
+
+// ----- Bahasa UI (Indonesia / English) -----
+const KAMUS_EN = {
+  "Bagikan": "Share", "Polos": "Plain", "Warna": "Color", "Masuk": "Sign in",
+  "Tutup": "Close", "Keluar": "Sign out", "Akun": "Account", "Pengaturan": "Settings",
+  "☰ Riwayat": "☰ History", "+ Chat baru": "+ New chat", "Chat baru": "New chat",
+  "⬇ Impor chat Gemini/ChatGPT": "⬇ Import Gemini/ChatGPT chats",
+  "Impor riwayat chat": "Import chat history", "Pilih file .json / .txt": "Choose .json / .txt file",
+  "Atau tempel teks chat": "Or paste chat text", "Baca teks tempelan": "Read pasted text",
+  "Impor": "Import", "Halo, mau belajar apa hari ini?": "Hi, what do you want to learn today?",
+  "Tanya tutor AI, diskusi bareng temen, atau adu cepat kuis di grup.":
+    "Ask the AI tutor, discuss with friends, or race quizzes in a group.",
+  "Fotosintesis": "Photosynthesis", "Persamaan linear": "Linear equations",
+  "Kuis sejarah": "History quiz", "Grammar Inggris": "English grammar",
+  "Pelajaran": "Subject", "Umum": "General", "Matematika": "Math",
+  "Bahasa Indonesia": "Indonesian", "Bahasa Inggris": "English", "IPA": "Science",
+  "IPS": "Social studies", "Sejarah": "History", "Tingkat": "Level",
+  "Kuliah": "College", "Mode": "Mode", "Jelaskan materi": "Explain the material",
+  "Bantu PR langkah demi langkah": "Homework help, step by step",
+  "Kuis 5 soal": "5-question quiz", "Latihan soal": "Practice questions",
+  "Rangkum": "Summarize", "Kamera": "Camera", "Galeri": "Gallery",
+  "Berpikir mendalam": "Deep thinking", "Kirim": "Send",
+  "Tulis pertanyaan atau materi yang mau dipelajari...": "Write a question or material to learn...",
+  "Otak AI & kunci sendiri": "AI brain & your own key", "Atur otak AI": "Set up AI brain",
+  "Otak AI yang dipakai": "AI brain in use", "Kunci Groq kamu": "Your Groq key",
+  "Simpan kunci Groq": "Save Groq key", "Hapus kunci Groq": "Delete Groq key",
+  "Kunci Gemini kamu": "Your Gemini key", "Simpan kunci Gemini": "Save Gemini key",
+  "Hapus kunci Gemini": "Delete Gemini key", "Hapus obrolan": "Clear chat",
+  "Diskusi": "Discuss", "Diskusi temen": "Study with friends", "Buat ruang baru": "Create a new room",
+  "Nama kamu": "Your name", "Nama ruang": "Room name", "Tugas / materi yang dibahas": "Assignment / material",
+  "Buat ruang": "Create room", "Gabung ruang temen": "Join a friend's room",
+  "Kode undangan (6 karakter)": "Invite code (6 characters)", "Gabung": "Join",
+  "Ruang saya": "My rooms", "Bagikan undangan": "Share invite", "Salin kode": "Copy code",
+  "Kembali": "Back", "Kuis": "Quiz", "Telpon": "Call", "Anggota": "Members",
+  "Chat temen": "Friend chat", "Tanya Tutor AI": "Ask AI Tutor", "Layar kamu": "Your screen",
+  "Anggota ruang": "Room members", "Pengaturan ruang": "Room settings",
+  "Tugas / materi": "Assignment / material", "Simpan perubahan": "Save changes",
+  "Keluar ruang": "Leave room", "Hapus ruang": "Delete room",
+  "Flashcard hafalan": "Memorization flashcards", "Buat set sendiri": "Create your own set",
+  "Nama set": "Set name", "Sisi depan (pertanyaan/istilah)": "Front (question/term)",
+  "Sisi belakang (jawaban)": "Back (answer)", "Tambah kartu": "Add card",
+  "Simpan set": "Save set", "Dibuatkan Tutor AI": "Made by AI Tutor",
+  "Materi / topik": "Material / topic", "Jumlah kartu": "Number of cards",
+  "Buatkan flashcard": "Create flashcards", "Set flashcard saya": "My flashcard sets",
+  "Fokus": "Focus", "Mode fokus": "Focus mode", "Timer Pomodoro": "Pomodoro timer",
+  "Durasi fokus": "Focus duration", "15 menit": "15 minutes", "25 menit": "25 minutes",
+  "45 menit": "45 minutes", "Mulai fokus": "Start focusing", "Jadwal": "Schedule",
+  "Jadwal belajar": "Study schedule", "Judul": "Title", "Jenis": "Type",
+  "Tiap minggu": "Weekly", "Sekali (tugas/ulangan)": "One-time (assignment/test)",
+  "Hari": "Day", "Senin": "Monday", "Selasa": "Tuesday", "Rabu": "Wednesday",
+  "Kamis": "Thursday", "Jumat": "Friday", "Sabtu": "Saturday", "Minggu": "Sunday",
+  "Tanggal": "Date", "Jam": "Time", "Ingatkan (menit sebelumnya)": "Remind me (minutes before)",
+  "Tambah jadwal": "Add schedule", "Impor jadwal": "Import schedule",
+  "Atau tempel teks jadwal": "Or paste schedule text", "Baca teks": "Read text",
+  "Impor yang dipilih": "Import selected", "Hari ini": "Today", "Semua jadwal": "All schedules",
+  "Catatan": "Notes", "Catatan tersimpan": "Saved notes",
+  "Catatan tersimpan di perangkat ini saja.": "Notes are saved on this device only.",
+  "Cari catatan...": "Search notes...",
+  "Masuk dengan Google": "Sign in with Google",
+  "Data tersinkron ke akunmu.": "Your data is synced to your account.",
+  "Masuk biar data belajar dan kunci AI kamu nyambung di semua perangkat. Tanpa masuk juga tetap bisa dipakai.":
+    "Sign in so your study data and AI keys sync across devices. You can also use the app without signing in.",
+  "Bahasa tampilan dan jawaban Tutor AI": "Display and AI Tutor answer language",
+  "Tampilan": "Appearance", "Polos yang tenang, atau Warna yang ceria": "Calm Plain, or cheerful Color",
+  "Target belajar harian": "Daily study target", "Menit per hari buat streak": "Minutes per day for your streak",
+  "Aktifkan alat tambahan, lalu buka dari tombol Plugin di halaman Chat.":
+    "Enable extra tools, then open them from the Plugin button on the Chat page.",
+  "Buka": "Open", "Pembuat Poster": "Poster Maker",
+  "Buat poster ala Canva, unduh PNG": "Make Canva-style posters, download PNG",
+  "Kalkulator": "Calculator", "Kalkulator ilmiah sederhana": "Simple scientific calculator",
+  "Penghitung Kata": "Word Counter", "Hitung kata, kalimat, karakter": "Count words, sentences, characters",
+  "Timer & Stopwatch": "Timer & Stopwatch", "Hitung mundur dan stopwatch": "Countdown and stopwatch",
+  "Konverter Satuan": "Unit Converter", "Panjang, berat, suhu": "Length, weight, temperature",
+  "Alat tambahan yang kamu aktifkan di Pengaturan profil. Semua jalan di perangkat ini.":
+    "Extra tools you enabled in profile Settings. Everything runs on this device.",
+  "Pilih template, edit teksnya, lalu unduh PNG. Semua di perangkat ini.":
+    "Pick a template, edit the text, then download the PNG. All on this device.",
+  "Template": "Template", "Pengumuman": "Announcement", "Lomba": "Competition",
+  "Motivasi": "Motivation", "Acara": "Event", "Promo": "Promo",
+  "Unduh PNG": "Download PNG", "Ukuran poster": "Poster size",
+  "Persegi 1080×1080": "Square 1080×1080", "Story 1080×1920": "Story 1080×1920",
+  "Subjudul": "Subtitle", "Isi": "Body", "Tanggal / tempat": "Date / place",
+  "Warna latar": "Background color", "Ukuran teks judul": "Title text size",
+  "Rata teks": "Text alignment", "Kiri": "Left", "Tengah": "Center", "Kanan": "Right",
+  "Gambar latar (opsional)": "Background image (optional)",
+  "Hapus gambar latar": "Remove background image",
+  "Tempel atau tulis teks di sini...": "Paste or write text here...",
+  "Kata": "Words", "Kalimat": "Sentences", "Karakter": "Characters",
+  "Paragraf": "Paragraphs", "Perkiraan baca": "Estimated reading",
+  "Jeda": "Pause", "Mulai": "Start", "Timer hitung mundur": "Countdown timer",
+  "Menit": "Minutes", "Mulai timer": "Start timer", "Berhenti": "Stop",
+  "Kategori": "Category", "Nilai": "Value", "Dari": "From", "Ke": "To",
+  "Panjang": "Length", "Berat": "Weight", "Suhu": "Temperature",
+};
+const teksAsli = new WeakMap();
+let bahasaObserver = null, bahasaTimer = null;
+function terjemahkanNode(root) {
+  const en = bahasaApp() === "en";
+  const elemen = root.querySelectorAll(
+    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .plugin-kartu small, #view-plugin p");
+  const proses = (node) => {
+    if (!teksAsli.has(node)) teksAsli.set(node, node.nodeValue);
+    const asli = teksAsli.get(node);
+    const kunci = asli.trim();
+    node.nodeValue = en && KAMUS_EN[kunci]
+      ? asli.replace(kunci, KAMUS_EN[kunci]) : asli;
+  };
+  elemen.forEach((el) => {
+    const jalan = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n; while ((n = jalan.nextNode())) proses(n);
+    ["placeholder", "title", "aria-label"].forEach((attr) => {
+      if (!el.hasAttribute || !el.hasAttribute(attr)) return;
+      const kunciAsli = "data-asli-" + attr;
+      if (!el.hasAttribute(kunciAsli)) el.setAttribute(kunciAsli, el.getAttribute(attr));
+      const asli = el.getAttribute(kunciAsli);
+      el.setAttribute(attr, en && KAMUS_EN[asli.trim()] ? KAMUS_EN[asli.trim()] : asli);
+    });
+  });
+  document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach((el) => {
+    if (!el.hasAttribute("data-asli-placeholder"))
+      el.setAttribute("data-asli-placeholder", el.getAttribute("placeholder"));
+    const asli = el.getAttribute("data-asli-placeholder");
+    el.setAttribute("placeholder", en && KAMUS_EN[asli.trim()] ? KAMUS_EN[asli.trim()] : asli);
+  });
+}
+function terapkanBahasa() {
+  document.documentElement.lang = bahasaApp() === "en" ? "en" : "id";
+  terjemahkanNode(document.body);
+  if (!bahasaObserver && document.body) {
+    bahasaObserver = new MutationObserver(() => {
+      clearTimeout(bahasaTimer);
+      bahasaTimer = setTimeout(() => terjemahkanNode(document.body), 120);
+    });
+    bahasaObserver.observe(document.body, { childList: true, subtree: true });
+  }
+}
+
+perbaruiTombolPlugin();
+terapkanBahasa();
 
 // ---------- pilihan custom liquid glass (pengganti dropdown bawaan) ----------
 // Select asli tetap di DOM (disembunyikan) jadi .value dan event change identik;
