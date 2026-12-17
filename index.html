@@ -3269,43 +3269,24 @@ function siapkanLoginGoogle() {
   return Boolean(googleClientId);
 }
 function pasangTombolGoogle() { return siapkanLoginGoogle(); }
-async function masukGoogle() {
+function masukGoogle() {
   statusAkun("Membuka login Google...");
   try {
-    if (!googleClientId) {
-      try {
-        const cfg = await api("authConfig");
-        googleClientId = cfg.googleClientId || null;
-      } catch (e) { /* pakai cadangan di bawah */ }
-      if (!googleClientId)
-        googleClientId = "1003002249666-qje2i23ii2s3hvgmksbfvst63jg2hr14.apps.googleusercontent.com";
-      authConfigSelesai = true;
-    }
-    if (!googleClientId) {
-      statusAkun("Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login.");
-      return;
-    }
-    let state = "";
-    try {
-      const acak = new Uint8Array(16);
-      crypto.getRandomValues(acak);
-      state = Array.from(acak, (b) => b.toString(16).padStart(2, "0")).join("");
-    } catch (e) {
-      state = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    }
+    const clientId = googleClientId ||
+      "1003002249666-qje2i23ii2s3hvgmksbfvst63jg2hr14.apps.googleusercontent.com";
+    const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
     try { sessionStorage.setItem("ab_google_state", state); } catch (e) {}
-    const params = new URLSearchParams({
-      response_type: "token",
-      client_id: googleClientId,
-      redirect_uri: location.origin + "/",
-      scope: "openid email profile",
-      prompt: "select_account",
-      state: state,
-      include_granted_scopes: "true",
-    });
-    location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString();
+    const url = "https://accounts.google.com/o/oauth2/v2/auth" +
+      "?response_type=token" +
+      "&client_id=" + encodeURIComponent(clientId) +
+      "&redirect_uri=" + encodeURIComponent(location.origin + "/") +
+      "&scope=" + encodeURIComponent("openid email profile") +
+      "&prompt=select_account" +
+      "&include_granted_scopes=true" +
+      "&state=" + encodeURIComponent(state);
+    location.assign(url);
   } catch (e) {
-    statusAkun("Login Google gagal dibuka. Cek koneksi internet lalu coba lagi ya.");
+    statusAkun("Login Google gagal dibuka: " + (e && e.message ? e.message : e));
   }
 }
 function prosesHashLoginGoogle() {
