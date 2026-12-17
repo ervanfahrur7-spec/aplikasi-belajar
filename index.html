@@ -458,6 +458,62 @@
   @media (prefers-reduced-motion: reduce) {
     .impor-panel, .impor-scrim { transition:none !important; }
   }
+
+  /* ===== Perbaikan layout HP (header, composer, tombol scroll, nav) ===== */
+  html { scroll-padding-top:72px; overflow-x:clip; }
+  body { overflow-x:clip; }
+  header { flex-wrap:nowrap; background:rgba(240,253,250,.58);
+    backdrop-filter:blur(18px) saturate(1.5); -webkit-backdrop-filter:blur(18px) saturate(1.5); }
+  body.warna header { background:rgba(13,148,136,.5); }
+  .brand { min-width:0; flex:1; }
+  header h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .header-actions { flex-wrap:nowrap; flex:none; }
+  .composer-actions { flex-wrap:wrap; }
+  .composer-actions button { min-width:0; white-space:nowrap; }
+  #tutorFollow button { flex:1 1 140px; min-width:0; }
+  @media (max-width:720px) {
+    html { scroll-padding-top:64px; }
+    header { padding:8px 12px; gap:8px; }
+    .brand { gap:7px; }
+    .brand-mark { width:30px; height:30px; border-radius:10px; flex:none; }
+    header h1 { font-size:15px; }
+    .header-actions { gap:6px; }
+    .header-actions > button { padding:6px 10px; font-size:12.5px; white-space:nowrap; }
+    .toggle button { padding:4px 9px; font-size:12.5px; white-space:nowrap; }
+    main { padding-bottom:calc(152px + env(safe-area-inset-bottom)); }
+    nav.main button { overflow:hidden; }
+    nav.main button span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .composer { padding:11px; }
+    .composer-actions { display:grid; gap:8px;
+      grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+      grid-template-areas:"kamera galeri kirim" "deep deep deep"; }
+    .composer-actions > button:nth-child(1) { grid-area:kamera; }
+    .composer-actions > button:nth-child(2) { grid-area:galeri; }
+    .composer-actions > button:nth-child(3) { grid-area:deep; }
+    .composer-actions .spacer { display:none; }
+    .composer-actions > button.primary { grid-area:kirim; padding:9px 20px; }
+    .composer-actions button { padding:9px 10px; font-size:14px; }
+    .btn-deep { width:100%; }
+    .btn-scroll-bawah { right:14px; bottom:calc(92px + env(safe-area-inset-bottom)); }
+    .akun-teks { min-width:0; }
+    .ownkey .row > * { min-width:0; }
+  }
+  @media (max-width:380px) {
+    header h1 { font-size:14.5px; }
+    .brand-mark { width:28px; height:28px; }
+    .header-actions > button { padding:5px 8px; font-size:12px; }
+    .toggle button { padding:4px 7px; font-size:12px; }
+    nav.main button { font-size:10px; }
+    nav.main button svg { width:20px; height:20px; }
+  }
+  @media (max-width:340px) {
+    html { scroll-padding-top:104px; }
+    header { flex-direction:column; align-items:stretch; gap:6px; padding:8px 12px 9px; }
+    .header-actions { justify-content:flex-end; }
+    main { padding-left:10px; padding-right:10px; }
+    .composer-actions button { font-size:13.5px; padding:9px 6px; }
+    .composer-actions > button.primary { padding:9px 16px; }
+  }
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer onload="window.gisDimuat&&window.gisDimuat()" onerror="window.gisGagal&&window.gisGagal()"></script>
 </head>
@@ -1410,36 +1466,34 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") tutupPanel
 // ---------- scroll chat ----------
 let adaPesanBaru = false;
 function gerakDikurangi() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
-function dekatBawahChat() {
-  const sisa = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
-  return sisa < 260;
-}
 let elBtnScroll = null, elBadgeBaru = null, elViewTutor = null, statusTombolScroll = "";
-let elFollow = null, elComposer = null, bottomTombolScroll = -1;
-function posisikanTombolScroll() {
-  // Jangkar tepat di atas tombol follow-up (atau composer bila tidak ada follow-up),
-  // supaya tidak menimpa keduanya; dijepit agar tetap di atas bottom navigation.
-  if (!elFollow) { elFollow = $("tutorFollow"); elComposer = $("tutorComposer"); }
-  const blok = (elFollow && elFollow.children.length) ? elFollow : elComposer;
-  const minBawah = window.innerWidth <= 720 ? 88 : 24;
-  let bawah = minBawah;
-  if (blok) {
-    const atasBlok = blok.getBoundingClientRect().top;
-    bawah = Math.min(Math.max(window.innerHeight - atasBlok + 10, minBawah), minBawah + 150);
+let elFollow = null, elComposer = null, elLogChat = null;
+function ambilElChat() {
+  if (!elBtnScroll) {
+    elBtnScroll = $("btnScrollBawah"); elBadgeBaru = $("badgePesanBaru");
+    elViewTutor = $("view-tutor"); elFollow = $("tutorFollow");
+    elComposer = $("tutorComposer"); elLogChat = $("tutorLog");
   }
-  bawah = Math.round(bawah);
-  if (bawah !== bottomTombolScroll) {
-    bottomTombolScroll = bawah;
-    elBtnScroll.style.bottom = "calc(" + bawah + "px + env(safe-area-inset-bottom))";
-  }
+  return !!elBtnScroll;
+}
+function dekatBawahChat() {
+  // Dekat/past composer chat (bukan dasar dokumen yang ada kartu Akun/Target/Otak AI).
+  if (!ambilElChat() || !elComposer) return true;
+  return elComposer.getBoundingClientRect().top < window.innerHeight + 200;
 }
 function perbaruiTombolScroll() {
-  if (!window.__tutorSiap) return;
-  if (!elBtnScroll) { elBtnScroll = $("btnScrollBawah"); elBadgeBaru = $("badgePesanBaru"); elViewTutor = $("view-tutor"); }
-  if (!elBtnScroll) return;
+  if (!window.__tutorSiap || !ambilElChat()) return;
   const diTutor = !elViewTutor.classList.contains("hidden");
-  const tampil = diTutor && tutorHistory.length > 0 && !dekatBawahChat();
-  if (tampil) posisikanTombolScroll();
+  let tampil = false;
+  if (diTutor && tutorHistory.length > 0 && elLogChat && elComposer) {
+    const log = elLogChat.getBoundingClientRect();
+    const blok = (elFollow && elFollow.children.length) ? elFollow : elComposer;
+    const atasBlok = blok.getBoundingClientRect().top;
+    // Hanya saat area chat terlihat dan follow-up/composer masih jauh di bawah layar.
+    // Begitu pengguna scroll melewati chat ke kartu Akun/Target/Otak AI, tombol hilang.
+    tampil = log.top < window.innerHeight - 80 && log.bottom > 120 &&
+      atasBlok > window.innerHeight - 150;
+  }
   if (!tampil) adaPesanBaru = false;
   const status = (tampil ? "1" : "0") + (tampil && adaPesanBaru ? "1" : "0");
   if (status === statusTombolScroll) return;
@@ -1449,10 +1503,10 @@ function perbaruiTombolScroll() {
 }
 function scrollChatBawah(halus) {
   adaPesanBaru = false;
-  const log = $("tutorLog");
-  const terakhir = log && log.lastElementChild;
-  const target = terakhir
-    ? terakhir.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 190
+  ambilElChat();
+  const ruangBawah = window.innerWidth <= 720 ? 104 : 32;
+  const target = elComposer
+    ? elComposer.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + ruangBawah
     : document.documentElement.scrollHeight;
   window.scrollTo({ top: Math.max(0, target),
     behavior: halus && !gerakDikurangi() ? "smooth" : "instant" });
