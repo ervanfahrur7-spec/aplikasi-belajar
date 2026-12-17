@@ -252,8 +252,61 @@
     .msg { max-width:94%; }
     .tutor-options > div { min-width:0; }
   }
+
+  /* ===== Scroll halus, tombol ke bawah, multi-chat ===== */
+  html { scroll-behavior:smooth; }
+  body { overscroll-behavior-y:none; -webkit-overflow-scrolling:touch; }
+  .chatlog, .chat-drawer-list { -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  .chatbar { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .chatbar .chatbar-title { flex:1; min-width:0; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chatbar button { border-radius:999px; padding:8px 14px; font-size:13px; white-space:nowrap; }
+  .chat-scrim { position:fixed; inset:0; z-index:65; background:rgba(8,47,52,.34);
+    opacity:0; pointer-events:none; transition:opacity .25s ease; }
+  .chat-scrim.buka { opacity:1; pointer-events:auto; }
+  .chat-drawer { position:fixed; z-index:70; top:0; left:0; bottom:0; width:min(320px,86vw);
+    display:flex; flex-direction:column; padding:18px 14px calc(18px + env(safe-area-inset-bottom));
+    background:rgba(240,253,250,.78); border-right:1px solid var(--tepi);
+    box-shadow:24px 0 60px rgba(12,74,80,.28), inset 0 1px 0 rgba(255,255,255,.9);
+    backdrop-filter:blur(28px) saturate(1.8); -webkit-backdrop-filter:blur(28px) saturate(1.8);
+    transform:translateX(-105%); transition:transform .32s cubic-bezier(.32,.72,.24,1); }
+  .chat-drawer.buka { transform:none; }
+  .chat-drawer-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .chat-drawer-head strong { flex:1; font-size:17px; }
+  .chat-drawer-head button { border-radius:999px; padding:7px 12px; }
+  .chat-drawer .btn-chat-baru { width:100%; border-radius:999px; padding:12px; margin-bottom:14px; font-weight:700; }
+  .chat-drawer-list { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding-right:2px; }
+  .chat-item { display:flex; align-items:center; gap:6px; width:100%; text-align:left; border-radius:16px;
+    padding:10px 8px 10px 13px; background:transparent; border:1px solid transparent; box-shadow:none; backdrop-filter:none; }
+  .chat-item:hover { background:rgba(255,255,255,.65); }
+  .chat-item.aktif { background:rgba(255,255,255,.88); border-color:var(--garis);
+    box-shadow:0 6px 18px rgba(13,84,94,.12), inset 0 1px 0 rgba(255,255,255,.9); }
+  .chat-item .chat-item-main { flex:1; min-width:0; }
+  .chat-item .chat-item-title { display:block; font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chat-item .chat-item-date { display:block; font-size:12px; color:var(--teks2); margin-top:2px; }
+  .chat-item .chat-item-del { flex:none; width:34px; height:34px; padding:0; border-radius:999px;
+    background:transparent; border:none; box-shadow:none; color:var(--teks2); font-size:18px; backdrop-filter:none; }
+  .btn-scroll-bawah { position:fixed; z-index:45; right:max(16px, calc((100vw - 860px)/2 + 16px)); bottom:26px;
+    width:52px; height:52px; padding:0; border-radius:999px; display:grid; place-items:center;
+    color:var(--aksen); background:rgba(255,255,255,.68); border:1px solid var(--tepi);
+    box-shadow:0 14px 34px rgba(12,74,80,.28), inset 0 1px 0 rgba(255,255,255,.95);
+    backdrop-filter:blur(20px) saturate(1.8); -webkit-backdrop-filter:blur(20px) saturate(1.8);
+    opacity:0; transform:translateY(14px) scale(.92); pointer-events:none;
+    transition:opacity .25s ease, transform .25s ease; }
+  .btn-scroll-bawah.tampil { opacity:1; transform:none; pointer-events:auto; }
+  .btn-scroll-bawah svg { width:24px; height:24px; }
+  .btn-scroll-bawah .badge-baru { position:absolute; top:-7px; right:-4px; padding:2px 8px; border-radius:999px;
+    background:linear-gradient(135deg,var(--aksen),var(--aksen2)); color:#fff; font-size:11px; font-weight:700;
+    box-shadow:0 6px 14px rgba(13,148,136,.45); }
+  @media (max-width:720px) {
+    .btn-scroll-bawah { right:16px; bottom:calc(104px + env(safe-area-inset-bottom)); }
+    .chat-drawer { padding-bottom:calc(96px + env(safe-area-inset-bottom)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior:auto; }
+    .chat-drawer, .chat-scrim, .btn-scroll-bawah { transition:none !important; }
+  }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-    header, nav.main, .card, .composer, .tabs, .msg, .fitur button, .soalbox, .fc-side { background:rgba(255,255,255,.94); }
+    header, nav.main, .card, .composer, .tabs, .msg, .fitur button, .soalbox, .fc-side, .chat-drawer, .btn-scroll-bawah { background:rgba(255,255,255,.94); }
     body.warna header { background:rgba(13,148,136,.94); }
   }
 </style>
@@ -284,6 +337,22 @@
 
   <!-- CHAT TUTOR -->
   <section id="view-tutor">
+    <div class="chatbar">
+      <button onclick="toggleChatDrawer(true)" aria-label="Buka riwayat chat">☰ Riwayat</button>
+      <span class="chatbar-title" id="chatAktifJudul">Chat baru</span>
+      <button class="primary" onclick="newChat()">+ Chat baru</button>
+    </div>
+    <div class="chat-scrim" id="chatScrim" onclick="toggleChatDrawer(false)"></div>
+    <aside class="chat-drawer" id="chatDrawer" aria-label="Riwayat percakapan">
+      <div class="chat-drawer-head"><strong>Percakapan</strong>
+        <button onclick="toggleChatDrawer(false)" aria-label="Tutup riwayat chat">Tutup</button></div>
+      <button class="primary btn-chat-baru" onclick="newChat()">+ Chat baru</button>
+      <div class="chat-drawer-list" id="chatList"></div>
+    </aside>
+    <button class="btn-scroll-bawah" id="btnScrollBawah" onclick="scrollChatBawah(true)" aria-label="Scroll ke pesan terakhir">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M5 12l7 7 7-7"/></svg>
+      <span class="badge-baru hidden" id="badgePesanBaru">Baru</span>
+    </button>
     <div class="hero">
       <h2 id="heroSapa">Halo, mau belajar apa hari ini?</h2>
       <p id="heroMotivasi">Tanya tutor AI, diskusi bareng temen, atau adu cepat kuis di grup.</p>
@@ -603,7 +672,7 @@ function showView(view) {
     b.classList.toggle("aktif", b.dataset.view === view));
   if (view === "flashcard") renderFlashcards();
   if (view === "fokus") renderTarget();
-  if (view === "tutor") renderTarget();
+  if (view === "tutor") { renderTarget(); perbaruiTombolScroll(); }
   if (view === "jadwal") renderSchedules();
   if (view === "catatan") renderNotes();
   if (view === "diskusi") renderMyRooms();
@@ -621,8 +690,177 @@ api("config").then((cfg) => {
   if (msgs.length) { $("banner").textContent = msgs.join(" "); $("banner").classList.remove("hidden"); }
 }).catch(() => {});
 
-// ---------- chat tutor ----------
-let tutorHistory = store.get("ab_tutor_history", []);
+// ---------- chat tutor (banyak percakapan, ala Gemini) ----------
+function chatIdBaru() { return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function judulDariPesan(messages) {
+  const first = (messages || []).find((m) => m.role === "user" && m.text);
+  if (!first) return "Chat baru";
+  const t = String(first.text).replace(/\s+/g, " ").trim();
+  return t.length > 42 ? t.slice(0, 42) + "…" : (t || "Chat baru");
+}
+function buatChat(messages) {
+  const now = Date.now();
+  return { id: chatIdBaru(), title: judulDariPesan(messages), createdAt: now, updatedAt: now,
+    subject: "", level: "", mode: "", messages: Array.isArray(messages) ? messages : [] };
+}
+let tutorChats = [];
+let activeChatId = "";
+(function muatChats() {
+  const saved = store.get("ab_tutor_chats", null);
+  if (saved && Array.isArray(saved.chats) && saved.chats.length) {
+    tutorChats = saved.chats.filter((c) => c && Array.isArray(c.messages));
+    activeChatId = saved.activeId || "";
+  }
+  if (!tutorChats.length) {
+    // Migrasi riwayat lama jadi percakapan pertama, tidak hilang.
+    const lama = store.get("ab_tutor_history", []);
+    tutorChats = [buatChat(Array.isArray(lama) ? lama : [])];
+    activeChatId = tutorChats[0].id;
+  }
+  if (!tutorChats.some((c) => c.id === activeChatId)) activeChatId = tutorChats[0].id;
+})();
+function activeChat() {
+  let c = tutorChats.find((x) => x.id === activeChatId);
+  if (!c) { c = tutorChats[0] || buatChat([]); if (!tutorChats.length) tutorChats = [c]; activeChatId = c.id; }
+  return c;
+}
+let tutorHistory = activeChat().messages;
+function simpanChats() {
+  const payload = () => JSON.stringify({ activeId: activeChatId, chats: tutorChats });
+  try { localStorage.setItem("ab_tutor_chats", payload()); return true; } catch {}
+  // Kuota localStorage penuh (biasanya karena foto): lepas gambar tertua dari
+  // percakapan lain dulu, lalu gambar lama di percakapan aktif, tanpa crash.
+  const urut = tutorChats.slice().sort((a, b) =>
+    (a.id === activeChatId ? 1 : 0) - (b.id === activeChatId ? 1 : 0) || (a.updatedAt || 0) - (b.updatedAt || 0));
+  for (const c of urut) {
+    for (const m of c.messages) {
+      if (!m.img) continue;
+      if (c.id === activeChatId && m === c.messages.filter((x) => x.img).pop()) continue;
+      delete m.img;
+      try { localStorage.setItem("ab_tutor_chats", payload()); return true; } catch {}
+    }
+  }
+  try { localStorage.setItem("ab_tutor_chats", payload()); return true; } catch { return false; }
+}
+function simpanTutor() {
+  const c = activeChat();
+  c.messages = tutorHistory.slice(-60);
+  tutorHistory = c.messages;
+  c.title = judulDariPesan(c.messages);
+  c.updatedAt = Date.now();
+  c.subject = $("tutorSubject").value; c.level = $("tutorLevel").value; c.mode = $("tutorMode").value;
+  simpanChats();
+  renderChatList();
+}
+function selesaiChatTujuan(c, ikut) {
+  c.messages = c.messages.slice(-60);
+  c.title = judulDariPesan(c.messages);
+  c.updatedAt = Date.now();
+  if (c.id === activeChatId) { tutorHistory = c.messages; simpanChats(); renderChatList(); renderTutor(ikut, true); }
+  else { simpanChats(); renderChatList(); }
+}
+function tanggalChat(ts) {
+  const d = new Date(ts || Date.now()), now = new Date();
+  const jam = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
+  const hari = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  if (hari(d) === hari(now)) return "Hari ini " + jam;
+  if (hari(now) - hari(d) === 86400000) return "Kemarin " + jam;
+  return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
+function renderChatList() {
+  const el = $("chatList"); if (!el) return;
+  const urut = tutorChats.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  el.innerHTML = urut.map((c) =>
+    '<div class="chat-item' + (c.id === activeChatId ? " aktif" : "") + '">' +
+    '<button class="chat-item-main" style="all:unset;flex:1;min-width:0;cursor:pointer;font:inherit;color:inherit" onclick="openChat(\'' + c.id + '\')">' +
+    '<span class="chat-item-title">' + esc(c.title || judulDariPesan(c.messages)) + "</span>" +
+    '<span class="chat-item-date">' + esc(tanggalChat(c.updatedAt || c.createdAt)) + "</span></button>" +
+    '<button class="chat-item-del" title="Hapus percakapan" aria-label="Hapus percakapan" onclick="deleteChat(\'' + c.id + '\', event)">×</button></div>'
+  ).join("");
+  const judul = $("chatAktifJudul");
+  if (judul) judul.textContent = activeChat().title || "Chat baru";
+}
+function toggleChatDrawer(buka) {
+  $("chatDrawer").classList.toggle("buka", Boolean(buka));
+  $("chatScrim").classList.toggle("buka", Boolean(buka));
+  if (buka) renderChatList();
+}
+function terapkanChatAktif() {
+  const c = activeChat();
+  tutorHistory = c.messages;
+  if (c.subject) $("tutorSubject").value = c.subject;
+  if (c.level) $("tutorLevel").value = c.level;
+  if (c.mode) $("tutorMode").value = c.mode;
+  adaPesanBaru = false;
+  renderChatList();
+}
+function newChat() {
+  toggleChatDrawer(false);
+  if (!activeChat().messages.length) { $("tutorInput").focus(); return; }
+  const c = buatChat([]);
+  tutorChats.unshift(c);
+  activeChatId = c.id;
+  simpanChats();
+  terapkanChatAktif();
+  renderTutor();
+  window.scrollTo({ top: 0, behavior: gerakDikurangi() ? "auto" : "smooth" });
+  setTimeout(() => $("tutorInput").focus(), 60);
+}
+function openChat(id) {
+  if (!tutorChats.some((c) => c.id === id)) return;
+  activeChatId = id;
+  simpanChats();
+  toggleChatDrawer(false);
+  terapkanChatAktif();
+  renderTutor();
+  requestAnimationFrame(() => scrollChatBawah(false));
+}
+function deleteChat(id, ev) {
+  if (ev) ev.stopPropagation();
+  const c = tutorChats.find((x) => x.id === id);
+  if (!c || !confirm('Hapus percakapan "' + (c.title || "Chat baru") + '"?')) return;
+  tutorChats = tutorChats.filter((x) => x.id !== id);
+  if (!tutorChats.length) tutorChats = [buatChat([])];
+  if (activeChatId === id) {
+    activeChatId = tutorChats.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id;
+    simpanChats(); terapkanChatAktif(); renderTutor();
+  } else { simpanChats(); renderChatList(); }
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleChatDrawer(false); });
+
+// ---------- scroll chat ----------
+let adaPesanBaru = false;
+function gerakDikurangi() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+function dekatBawahChat() {
+  const sisa = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+  return sisa < 260;
+}
+function perbaruiTombolScroll() {
+  const btn = $("btnScrollBawah"); if (!btn || !window.__tutorSiap) return;
+  const diTutor = !$("view-tutor").classList.contains("hidden");
+  const tampil = diTutor && tutorHistory.length > 0 && !dekatBawahChat();
+  btn.classList.toggle("tampil", tampil);
+  if (!tampil) adaPesanBaru = false;
+  $("badgePesanBaru").classList.toggle("hidden", !(tampil && adaPesanBaru));
+}
+function scrollChatBawah(halus) {
+  adaPesanBaru = false;
+  const log = $("tutorLog");
+  const terakhir = log && log.lastElementChild;
+  const target = terakhir
+    ? terakhir.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 190
+    : document.documentElement.scrollHeight;
+  window.scrollTo({ top: Math.max(0, target),
+    behavior: halus && !gerakDikurangi() ? "smooth" : "instant" });
+  setTimeout(perbaruiTombolScroll, halus ? 450 : 30);
+}
+let scrollTick = false;
+window.addEventListener("scroll", () => {
+  if (scrollTick) return;
+  scrollTick = true;
+  requestAnimationFrame(() => { scrollTick = false; perbaruiTombolScroll(); });
+}, { passive: true });
+window.addEventListener("resize", perbaruiTombolScroll);
 
 function bersihkanTeks(t) {
   return String(t || "")
@@ -635,7 +873,7 @@ function bersihkanTeks(t) {
     .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "")
     .replace(/[{}]/g, "");
 }
-function renderTutor() {
+function renderTutor(ikutBawah, pesanBaru) {
   $("tutorLog").innerHTML = tutorHistory.map((m, i) =>
     '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
     '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" +
@@ -652,31 +890,38 @@ function renderTutor() {
       '<button onclick="followTutor(\'Kasih contoh lain\')">Contoh lain</button>' +
       '<button onclick="followTutorMode(\'kuis\')">Buat kuis dari materi ini</button>'
     : "";
-  window.scrollTo(0, document.body.scrollHeight);
+  if (ikutBawah) requestAnimationFrame(() => scrollChatBawah(true));
+  else { if (pesanBaru) adaPesanBaru = true; perbaruiTombolScroll(); }
 }
 async function sendTutor(textOverride) {
   const text = (textOverride || $("tutorInput").value).trim();
   if (!text) return;
   $("tutorInput").value = "";
-  tutorHistory.push({ role: "user", text });
-  renderTutor();
+  const ikut = dekatBawahChat();
+  const chatTujuan = activeChat();
+  chatTujuan.messages.push({ role: "user", text });
+  tutorHistory = chatTujuan.messages;
+  simpanTutor();
+  renderTutor(ikut, true);
   try {
     const r = await api("tutor", {
       subject: $("tutorSubject").value, level: $("tutorLevel").value,
       mode: $("tutorMode").value, message: text,
-      history: tutorHistory.slice(0, -1).map((h) => ({ role: h.role, text: h.text })),
+      history: chatTujuan.messages.slice(0, -1).map((h) => ({ role: h.role, text: h.text })),
     });
-    tutorHistory.push({ role: "assistant", text: r.reply });
+    chatTujuan.messages.push({ role: "assistant", text: r.reply });
   } catch (e) {
-    tutorHistory.push({ role: "assistant", text: "Maaf, ada masalah: " + e.message });
+    chatTujuan.messages.push({ role: "assistant", text: "Maaf, ada masalah: " + e.message });
   }
-  tutorHistory = tutorHistory.slice(-60);
-  store.set("ab_tutor_history", tutorHistory);
-  renderTutor();
+  selesaiChatTujuan(chatTujuan, ikut);
 }
 function followTutor(text) { sendTutor(text); }
 function followTutorMode(mode) { $("tutorMode").value = mode; sendTutor("Buat kuis dari materi yang barusan dibahas."); }
-function clearTutor() { tutorHistory = []; store.set("ab_tutor_history", []); renderTutor(); }
+function clearTutor() {
+  if (tutorHistory.length && !confirm("Hapus isi percakapan ini?")) return;
+  tutorHistory = []; activeChat().messages = tutorHistory;
+  simpanTutor(); renderTutor(); perbaruiTombolScroll();
+}
 function copyText(i) { navigator.clipboard && navigator.clipboard.writeText(tutorHistory[i].text); }
 function saveNote(i) {
   const notes = store.get("ab_notes", []);
@@ -684,7 +929,10 @@ function saveNote(i) {
   store.set("ab_notes", notes);
   alert("Tersimpan ke catatan.");
 }
+window.__tutorSiap = true;
+terapkanChatAktif();
 renderTutor();
+perbaruiTombolScroll();
 
 // ---------- catatan ----------
 function renderNotes() {
@@ -1725,26 +1973,27 @@ async function onFotoSoal(input) {
     return;
   }
   $("btnFotoSoal").disabled = true;
+  const ikut = dekatBawahChat();
+  const chatTujuan = activeChat();
   try {
     const dataUrl = await resizeImage(file, 1024);
     $("fotoPreview").innerHTML = ""; // foto tampil di gelembung chat, bukan di atas kolom tanya
     const note = $("tutorInput").value.trim();
     $("tutorInput").value = "";
-    tutorHistory.push({ role: "user", text: note || "Foto soal", img: dataUrl });
-    renderTutor();
+    chatTujuan.messages.push({ role: "user", text: note || "Foto soal", img: dataUrl });
+    if (chatTujuan.id === activeChatId) { tutorHistory = chatTujuan.messages; simpanTutor(); renderTutor(ikut, true); }
+    else { simpanChats(); renderChatList(); }
     const r = await api("fotoSoal", {
       subject: $("tutorSubject").value, level: $("tutorLevel").value,
       note, image: dataUrl,
     });
-    tutorHistory.push({ role: "assistant", text: r.reply });
+    chatTujuan.messages.push({ role: "assistant", text: r.reply });
   } catch (e) {
     $("fotoErr").textContent = "Foto soal gagal: " + e.message;
-    tutorHistory.push({ role: "assistant", text: "Maaf, foto soalnya belum bisa kubaca: " + e.message });
+    chatTujuan.messages.push({ role: "assistant", text: "Maaf, foto soalnya belum bisa kubaca: " + e.message });
   }
   $("btnFotoSoal").disabled = false;
-  tutorHistory = tutorHistory.slice(-60);
-  store.set("ab_tutor_history", tutorHistory);
-  renderTutor();
+  selesaiChatTujuan(chatTujuan, ikut);
 }
 // Kecilkan gambar di browser (maks sisi terpanjang maxPx, JPEG) biar kiriman tidak kegedean.
 function resizeImage(file, maxPx) {
