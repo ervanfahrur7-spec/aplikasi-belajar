@@ -355,6 +355,36 @@
   .composer-actions { display:flex; gap:8px; align-items:center; }
   .composer-actions .spacer { flex:1; }
   .composer-actions button { border-radius:999px; padding:8px 16px; }
+  /* ===== Upgrade: gaya/ukuran gambar + poles visual ===== */
+  .gambar-pilihan { display:flex; flex-direction:column; gap:6px; }
+  .gambar-baris { display:flex; align-items:center; gap:6px; min-width:0; }
+  .gambar-baris > span { flex:none; font-size:12px; font-weight:700; color:var(--teks2); width:52px; }
+  .gambar-chips { display:flex; gap:6px; overflow-x:auto; padding:2px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .gambar-chips::-webkit-scrollbar { display:none; }
+  .gambar-chips button { flex:none; border-radius:999px; padding:6px 12px; font-size:12.5px; white-space:nowrap;
+    transition:transform .15s ease, background-color .15s ease, color .15s ease; }
+  .gambar-chips button.aktif { background:linear-gradient(135deg,var(--aksen),var(--aksen2)); color:#fff; border:none;
+    box-shadow:0 6px 16px rgba(13,148,136,.35), inset 0 1px 0 rgba(255,255,255,.55); }
+  /* Sapaan & streak lebih hidup: kilau lembut bergerak pelan, tanpa repaint berat */
+  .hero { position:relative; overflow:hidden; }
+  .hero::after { content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(55% 90% at 88% 0%, rgba(255,255,255,.35), transparent 65%),
+               radial-gradient(40% 70% at 0% 110%, rgba(110,231,183,.35), transparent 65%); }
+  .hero > * { position:relative; z-index:1; }
+  .streak-api:not(.padam) { animation:apiBerdenyut 2.4s ease-in-out infinite; }
+  @keyframes apiBerdenyut { 0%,100% { transform:scale(1); } 50% { transform:scale(1.07); } }
+  .streak-titik .titik.hari-ini i { box-shadow:0 0 0 3px rgba(245,158,11,.28); }
+  /* Ikon navigasi aktif lebih jelas + transisi antar menu lebih halus */
+  nav.main button { transition:background-color .2s ease, color .2s ease, transform .15s ease; }
+  nav.main button svg { transition:transform .2s ease; }
+  nav.main button.aktif svg { transform:translateY(-1px) scale(1.12); }
+  nav.main button.aktif span { font-weight:800; }
+  section:not(.hidden) { animation:masukHalus .34s cubic-bezier(.32,.72,.24,1); }
+  @keyframes masukHalus { from { opacity:0; transform:translateY(10px) scale(.995); } to { opacity:1; transform:none; } }
+  .card { transition:box-shadow .25s ease, transform .25s ease; }
+  @media (hover:hover) { .card:hover { transform:translateY(-1px); } }
+  @media (prefers-reduced-motion: reduce) { .streak-api:not(.padam) { animation:none; } }
+
   #tutorFollow button { border-radius:999px; font-size:13px; }
 
   .tabs { padding:5px; border-radius:999px; background:var(--kaca); border:1px solid var(--tepi);
@@ -867,6 +897,20 @@
     <div id="fotoPreview"></div>
     <div class="composer" id="tutorComposer">
       <textarea id="tutorInput" rows="2" placeholder="Tulis pertanyaan atau materi yang mau dipelajari..."></textarea>
+      <div class="gambar-pilihan" id="gambarPilihan">
+        <div class="gambar-baris"><span>Gaya</span><div class="gambar-chips" id="gambarGayaChips">
+          <button type="button" data-gaya="ilustrasi" onclick="pilihGayaGambar('ilustrasi')">Ilustrasi</button>
+          <button type="button" data-gaya="foto" onclick="pilihGayaGambar('foto')">Foto realistis</button>
+          <button type="button" data-gaya="anime" onclick="pilihGayaGambar('anime')">Anime</button>
+          <button type="button" data-gaya="3d" onclick="pilihGayaGambar('3d')">3D</button>
+          <button type="button" data-gaya="lukisan" onclick="pilihGayaGambar('lukisan')">Lukisan</button>
+        </div></div>
+        <div class="gambar-baris"><span>Ukuran</span><div class="gambar-chips" id="gambarUkuranChips">
+          <button type="button" data-ukuran="persegi" onclick="pilihUkuranGambar('persegi')">Persegi</button>
+          <button type="button" data-ukuran="lebar" onclick="pilihUkuranGambar('lebar')">Lebar 16:9</button>
+          <button type="button" data-ukuran="tinggi" onclick="pilihUkuranGambar('tinggi')">Tinggi 9:16</button>
+        </div></div>
+      </div>
       <div class="composer-actions">
         <button id="btnFotoSoal" onclick="pickFotoSoal(true)" title="Foto soal pakai kamera, dibaca Tutor AI">Kamera</button>
         <button onclick="pickFotoSoal(false)" title="Pilih gambar soal dari galeri">Galeri</button>
@@ -3296,11 +3340,37 @@ function quizRankHtml() {
 }
 
 // ---------- AI buat gambar (Pollinations, gratis tanpa kunci) ----------
-function urlGambarAi(deskripsi, seed) {
-  const prompt = deskripsi + ", clean detailed illustration, vibrant colors";
-  return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
-    "?width=768&height=768&seed=" + seed + "&nologo=true";
+const GAYA_GAMBAR = {
+  ilustrasi: ", clean detailed illustration, vibrant colors, soft lighting, high quality",
+  foto: ", photorealistic photo, ultra detailed, natural lighting, sharp focus, 85mm lens",
+  anime: ", anime style, studio quality, clean lineart, vibrant colors, detailed background",
+  "3d": ", 3D render, Pixar style, octane render, soft studio lighting, ultra detailed",
+  lukisan: ", oil painting, visible brush strokes, classical art, rich colors, masterpiece",
+};
+const UKURAN_GAMBAR = { persegi: [768, 768], lebar: [1024, 576], tinggi: [576, 1024] };
+function gayaGambar() {
+  const g = store.get("ab_gambar_gaya", "ilustrasi");
+  return GAYA_GAMBAR[g] ? g : "ilustrasi";
 }
+function ukuranGambar() {
+  const u = store.get("ab_gambar_ukuran", "persegi");
+  return UKURAN_GAMBAR[u] ? u : "persegi";
+}
+function tandaiPilihanGambar() {
+  document.querySelectorAll("#gambarGayaChips button").forEach((b) =>
+    b.classList.toggle("aktif", b.getAttribute("data-gaya") === gayaGambar()));
+  document.querySelectorAll("#gambarUkuranChips button").forEach((b) =>
+    b.classList.toggle("aktif", b.getAttribute("data-ukuran") === ukuranGambar()));
+}
+function pilihGayaGambar(g) { if (GAYA_GAMBAR[g]) { store.set("ab_gambar_gaya", g); tandaiPilihanGambar(); } }
+function pilihUkuranGambar(u) { if (UKURAN_GAMBAR[u]) { store.set("ab_gambar_ukuran", u); tandaiPilihanGambar(); } }
+function urlGambarAi(deskripsi, seed, gaya, ukuran) {
+  const prompt = deskripsi + (GAYA_GAMBAR[gaya] || GAYA_GAMBAR[gayaGambar()]);
+  const dim = UKURAN_GAMBAR[ukuran] || UKURAN_GAMBAR[ukuranGambar()];
+  return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
+    "?width=" + dim[0] + "&height=" + dim[1] + "&seed=" + seed + "&model=flux&nologo=true";
+}
+tandaiPilihanGambar();
 function buatGambarDariInput() {
   const deskripsi = $("tutorInput").value.trim()
     .replace(/^(?:tolong\s+)?(?:(?:buatkan|buat|bikin(?:in)?)\s+(?:gambar|ilustrasi|foto)|gambar(?:kan)?|lukis(?:kan)?)\s*[:\-]?\s+/i, "");
@@ -3320,7 +3390,7 @@ function buatGambarAi(deskripsi, teksPengguna) {
   chatTujuan.messages.push({ role: "assistant",
     text: "Ini gambarnya: " + deskripsi,
     imgAi: urlGambarAi(deskripsi, Math.floor(Math.random() * 1000000)),
-    promptGambar: deskripsi });
+    promptGambar: deskripsi, gayaGambar: gayaGambar(), ukuranGambar: ukuranGambar() });
   selesaiChatTujuan(chatTujuan, ikut);
 }
 // Layanan gambar gratis sering balas 503 (lagi penuh) untuk prompt baru, jadi
@@ -3375,7 +3445,7 @@ function gambarAiGagal(img, i) {
 function cobaLagiGambarAi(i) {
   const m = tutorHistory[i];
   if (!m || !m.promptGambar) return;
-  m.imgAi = urlGambarAi(m.promptGambar, Math.floor(Math.random() * 1000000));
+  m.imgAi = urlGambarAi(m.promptGambar, Math.floor(Math.random() * 1000000), m.gayaGambar, m.ukuranGambar);
   simpanTutor(); renderTutor(true, true);
 }
 async function unduhGambarAi(i) {
@@ -5116,6 +5186,9 @@ const KAMUS_EN = {
   "Kuis 5 soal": "5-question quiz", "Latihan soal": "Practice questions",
   "Rangkum": "Summarize", "Kamera": "Camera", "Galeri": "Gallery",
   "Buat gambar": "Create image", "Lagi membuat gambar...": "Creating image...",
+  "Gaya": "Style", "Ilustrasi": "Illustration", "Foto realistis": "Realistic photo",
+  "Anime": "Anime", "3D": "3D", "Lukisan": "Painting", "Ukuran": "Size",
+  "Persegi": "Square", "Lebar 16:9": "Wide 16:9", "Tinggi 9:16": "Tall 9:16",
   "Unduh gambar": "Download image", "Coba lagi": "Try again",
   "Gambarnya gagal dibuat, layanannya lagi ramai.": "The image failed to generate, the service is busy.",
   "Berpikir mendalam": "Deep thinking", "Kirim": "Send",
@@ -5273,6 +5346,9 @@ const KAMUS_ZH = {
   "Kuis 5 soal": "5 道题测验", "Latihan soal": "练习题",
   "Rangkum": "总结", "Kamera": "相机", "Galeri": "相册",
   "Buat gambar": "生成图片", "Lagi membuat gambar...": "正在生成图片……",
+  "Gaya": "风格", "Ilustrasi": "插画", "Foto realistis": "写实照片",
+  "Anime": "动漫", "3D": "3D", "Lukisan": "绘画", "Ukuran": "尺寸",
+  "Persegi": "方形", "Lebar 16:9": "宽屏 16:9", "Tinggi 9:16": "竖屏 9:16",
   "Unduh gambar": "下载图片", "Coba lagi": "重试",
   "Gambarnya gagal dibuat, layanannya lagi ramai.": "图片生成失败，服务正忙。",
   "Berpikir mendalam": "深度思考", "Kirim": "发送",
