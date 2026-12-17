@@ -11,7 +11,7 @@ const USE_UPSTASH = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 const REVEAL_PAUSE_MS = Math.max(1000, Number(process.env.QUIZ_REVEAL_PAUSE_SEC || 10) * 1000);
 
 // ---------- lapisan penyimpanan ----------
-const mem = { kv: new Map(), lists: new Map() };
+const mem = { kv: new Map(), lists: new Map(), exp: new Map() };
 
 async function redisPipeline(commands) {
   const res = await fetch(UPSTASH_URL + "/pipeline", {
@@ -29,15 +29,25 @@ async function storeGet(key) {
     const [v] = await redisPipeline([["GET", key]]);
     return v ? JSON.parse(v) : null;
   }
+  if (mem.exp.has(key) && mem.exp.get(key) <= Date.now()) {
+    mem.kv.delete(key); mem.exp.delete(key); return null;
+  }
   return mem.kv.has(key) ? JSON.parse(mem.kv.get(key)) : null;
 }
 async function storeSet(key, value) {
   if (USE_UPSTASH) await redisPipeline([["SET", key, JSON.stringify(value)]]);
-  else mem.kv.set(key, JSON.stringify(value));
+  else { mem.kv.set(key, JSON.stringify(value)); mem.exp.delete(key); }
+}
+async function storeSetEx(key, value, ttlSec) {
+  if (USE_UPSTASH) await redisPipeline([["SET", key, JSON.stringify(value), "EX", String(ttlSec)]]);
+  else {
+    mem.kv.set(key, JSON.stringify(value));
+    mem.exp.set(key, Date.now() + ttlSec * 1000);
+  }
 }
 async function storeDel(key) {
   if (USE_UPSTASH) await redisPipeline([["DEL", key]]);
-  else { mem.kv.delete(key); mem.lists.delete(key); }
+  else { mem.kv.delete(key); mem.lists.delete(key); mem.exp.delete(key); }
 }
 async function listPush(key, value) {
   if (USE_UPSTASH) await redisPipeline([["RPUSH", key, JSON.stringify(value)]]);
@@ -132,12 +142,15 @@ async function appendMessage(code, msg) {
 }
 
 // ---------- Groq ----------
-function groqKey(ownKey) {
+async function groqKey(ownKey, sessionToken) {
   const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
   if (userKey && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
     throw { status: 400, message: "Kunci AI sendiri tidak valid. Periksa lagi kunci Groq kamu di menu Kunci AI sendiri." };
   }
-  const key = userKey || process.env.GROQ_API_KEY || "";
+  // Kunci per akun: didekripsi di server hanya untuk memanggil Groq atas nama
+  // pemilik akun, tidak pernah dikirim kembali ke frontend.
+  const accountKey = userKey ? "" : await accountGroqKey(sessionToken);
+  const key = userKey || accountKey || process.env.GROQ_API_KEY || "";
   if (!key) {
     throw {
       status: 503,
@@ -148,8 +161,8 @@ function groqKey(ownKey) {
   return key;
 }
 
-async function askGroq(systemPrompt, userPrompt, ownKey) {
-  const key = groqKey(ownKey);
+async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken) {
+  const key = await groqKey(ownKey, sessionToken);
   const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -172,13 +185,13 @@ async function askGroq(systemPrompt, userPrompt, ownKey) {
 }
 
 // Tutor AI membaca gambar soal (model vision Groq).
-async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey) {
+async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey, sessionToken) {
   if (typeof imageDataUrl !== "string" ||
       !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))
     throw { status: 400, message: "Gambar tidak valid. Coba foto atau upload ulang gambar soalnya (JPG/PNG)." };
   if (imageDataUrl.length > 1800000)
     throw { status: 413, message: "Gambar terlalu besar. Coba foto ulang dari jarak lebih dekat atau pakai gambar yang lebih kecil." };
-  const key = groqKey(ownKey);
+  const key = await groqKey(ownKey, sessionToken);
   const model = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
   let res;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -413,6 +426,110 @@ function publicQuiz(quiz, myProg, board) {
   return base;
 }
 
+
+// ---------- akun Google + sinkronisasi ----------
+// GOOGLE_CLIENT_ID bukan rahasia (memang tampil di frontend), tapi tetap
+// diatur lewat env Vercel oleh pemilik. Tidak ada client secret yang dipakai:
+// ID token dari Google Identity Services diverifikasi ke endpoint tokeninfo Google.
+const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
+const userKey = (sub) => "ab:user:" + sub;
+const sessionKey = (token) => "ab:session:" + token;
+const userDataKey = (sub) => "ab:userdata:" + sub;
+const googleClientId = () => (process.env.GOOGLE_CLIENT_ID || "").trim();
+const publicUser = (u) => ({ name: u.name, email: u.email, picture: u.picture });
+
+
+const userKeyKey = (sub) => "ab:userkey:" + sub;
+// Kunci Groq pribadi per akun disimpan terenkripsi AES-256-GCM.
+// Kunci enkripsi diturunkan dari env APP_SECRET milik pemilik aplikasi.
+const appSecret = () => (process.env.APP_SECRET || "").trim();
+function encryptionKey() {
+  return crypto.createHash("sha256").update(appSecret()).digest();
+}
+function encryptSecret(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"),
+           data: data.toString("base64") };
+}
+function decryptSecret(enc) {
+  const decipher = crypto.createDecipheriv("aes-256-gcm", encryptionKey(),
+    Buffer.from(enc.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(enc.tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(enc.data, "base64")),
+    decipher.final()]).toString("utf8");
+}
+async function accountGroqKey(sessionToken) {
+  const token = clean(sessionToken, 200);
+  if (!token) return "";
+  const session = await storeGet(sessionKey(token));
+  if (!session || !session.sub || session.expiresAt <= now()) return "";
+  const enc = await storeGet(userKeyKey(session.sub));
+  if (!enc) return "";
+  if (!appSecret())
+    throw { status: 503, message: "Kunci AI akunmu tersimpan terenkripsi, tapi APP_SECRET belum diatur pemilik aplikasi jadi belum bisa dipakai. Minta pemilik mengaturnya, atau isi kunci lokal di perangkat ini." };
+  try { return decryptSecret(enc); }
+  catch {
+    throw { status: 503, message: "Kunci AI akunmu tidak bisa dibuka (APP_SECRET mungkin berubah). Simpan ulang kuncimu di menu Kunci AI sendiri." };
+  }
+}
+async function accountKeyInfo(sub) {
+  return {
+    hasAccountKey: Boolean(await storeGet(userKeyKey(sub))),
+    accountKeyAvailable: Boolean(appSecret()),
+  };
+}
+
+async function requireSession(body) {
+  const token = clean(body.sessionToken, 200);
+  if (!token) throw { status: 401, message: "Belum masuk. Masuk dengan Google dulu ya." };
+  const session = await storeGet(sessionKey(token));
+  if (!session || !session.sub || session.expiresAt <= now())
+    throw { status: 401, message: "Sesi masuk sudah berakhir. Masuk dengan Google lagi ya." };
+  return { token, sub: session.sub };
+}
+
+async function loginGoogle(body) {
+  const clientId = googleClientId();
+  if (!clientId)
+    throw { status: 503, message: "Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login." };
+  const credential = typeof body.credential === "string" ? body.credential.trim() : "";
+  if (!credential || credential.length > 5000)
+    throw { status: 400, message: "Token login Google tidak ada. Coba masuk lagi." };
+  let info;
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" +
+      encodeURIComponent(credential));
+    if (!res.ok) throw new Error("tokeninfo " + res.status);
+    info = await res.json();
+  } catch {
+    throw { status: 401, message: "Login Google gagal diverifikasi. Coba masuk lagi." };
+  }
+  const issOk = info.iss === "accounts.google.com" || info.iss === "https://accounts.google.com";
+  const emailOk = info.email_verified === true || info.email_verified === "true";
+  if (info.aud !== clientId || !issOk || !emailOk || !info.sub ||
+      !(Number(info.exp) * 1000 > now()))
+    throw { status: 401, message: "Login Google tidak valid atau sudah kedaluwarsa. Coba masuk lagi." };
+  const existing = await storeGet(userKey(info.sub));
+  const user = {
+    sub: info.sub,
+    name: clean(info.name, 80) || clean(info.email, 80) || "Pengguna",
+    email: clean(info.email, 120),
+    picture: typeof info.picture === "string" && info.picture.startsWith("https://")
+      ? info.picture.slice(0, 500) : "",
+    createdAt: existing ? existing.createdAt : now(),
+    lastLoginAt: now(),
+  };
+  await storeSet(userKey(info.sub), user);
+  const token = crypto.randomBytes(32).toString("base64url");
+  await storeSetEx(sessionKey(token),
+    { sub: info.sub, createdAt: now(), expiresAt: now() + SESSION_TTL_SEC * 1000 },
+    SESSION_TTL_SEC);
+  return Object.assign({ sessionToken: token, user: publicUser(user) },
+    await accountKeyInfo(info.sub));
+}
+
 // ---------- handler utama ----------
 // Bersihkan jawaban AI dari kode LaTeX/markdown biar enak dibaca siswa.
 function cleanReply(t) {
@@ -442,6 +559,63 @@ async function handle(body) {
     };
   }
 
+
+  if (action === "authConfig") {
+    return { googleClientId: googleClientId() || null };
+  }
+
+  if (action === "loginGoogle") return loginGoogle(body);
+
+  if (action === "me") {
+    const { sub } = await requireSession(body);
+    const user = await storeGet(userKey(sub));
+    if (!user) throw { status: 401, message: "Akun tidak ditemukan. Masuk dengan Google lagi ya." };
+    return Object.assign({ user: publicUser(user) }, await accountKeyInfo(sub));
+  }
+
+  if (action === "logout") {
+    const token = clean(body.sessionToken, 200);
+    if (token) await storeDel(sessionKey(token));
+    return { loggedOut: true };
+  }
+
+
+  if (action === "saveAccountKey") {
+    const { sub } = await requireSession(body);
+    const key = typeof body.groqKey === "string" ? body.groqKey.trim() : "";
+    if (!/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key))
+      throw { status: 400, message: "Kuncinya tidak valid. Tempel kunci Groq yang awalnya gsk_ ya." };
+    if (!appSecret())
+      throw { status: 503, message: "Kunci belum bisa disimpan ke akun: APP_SECRET belum diatur pemilik aplikasi. Kuncimu tetap tersimpan lokal di perangkat ini." };
+    await storeSet(userKeyKey(sub), encryptSecret(key));
+    return { saved: true, hasAccountKey: true, accountKeyAvailable: true };
+  }
+
+  if (action === "deleteAccountKey") {
+    const { sub } = await requireSession(body);
+    await storeDel(userKeyKey(sub));
+    return { deleted: true, hasAccountKey: false,
+             accountKeyAvailable: Boolean(appSecret()) };
+  }
+
+  if (action === "syncGet") {
+    const { sub } = await requireSession(body);
+    const saved = await storeGet(userDataKey(sub));
+    return { data: saved ? saved.data : null, updatedAt: saved ? saved.updatedAt : null };
+  }
+
+  if (action === "syncPut") {
+    const { sub } = await requireSession(body);
+    const data = body.data;
+    if (!data || typeof data !== "object" || Array.isArray(data))
+      throw { status: 400, message: "Data sinkronisasi tidak valid." };
+    if (JSON.stringify(data).length > 2000000)
+      throw { status: 413, message: "Data terlalu besar buat disinkronkan (maksimal sekitar 2 MB). Hapus sebagian riwayat chat atau catatan lama, lalu coba lagi." };
+    const updatedAt = now();
+    await storeSet(userDataKey(sub), { data, updatedAt });
+    return { saved: true, updatedAt };
+  }
+
   if (action === "tutor") {
     const subject = clean(body.subject, 60) || "Umum";
     const level = clean(body.level, 30) || "SMA";
@@ -455,7 +629,7 @@ async function handle(body) {
       ", pelajaran " + subject + ". Jawab jelas, ramah, tidak bertele-tele. " + MODE_PROMPT[mode] + PLAIN;
     const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
-    const reply = cleanReply(await askGroq(system, user, body.groqKey));
+    const reply = cleanReply(await askGroq(system, user, body.groqKey, body.sessionToken));
     return { reply };
   }
 
@@ -472,7 +646,7 @@ async function handle(body) {
     const user = note
       ? "Ini foto soalku. Catatan tambahan: " + note
       : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
-    const reply = cleanReply(await askGroqVision(system, user, body.image, body.groqKey));
+    const reply = cleanReply(await askGroqVision(system, user, body.image, body.groqKey, body.sessionToken));
     return { reply };
   }
 
@@ -488,7 +662,7 @@ async function handle(body) {
       "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
       '[{"depan":"pertanyaan","belakang":"jawaban"}]';
     const reply = await askGroq(system,
-      "Buat " + count + " flashcard dari materi/topik ini:\n" + topic, body.groqKey);
+      "Buat " + count + " flashcard dari materi/topik ini:\n" + topic, body.groqKey, body.sessionToken);
     const match = reply.match(/\[[\s\S]*\]/);
     if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." };
     let cards;
@@ -608,7 +782,7 @@ async function handle(body) {
         "Kamu Tutor AI di grup diskusi belajar berbahasa Indonesia. Pelajaran grup: " + room.subject +
         ". Materi/tugas yang dibahas: " + (room.task || "-") +
         ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup." + PLAIN;
-      const reply = cleanReply(await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body.groqKey));
+      const reply = cleanReply(await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body.groqKey, body.sessionToken));
       tutorMsg = await appendMessage(code, {
         type: "tutor", senderId: "tutor", senderName: "Tutor AI", text: reply,
       });
@@ -708,7 +882,7 @@ async function handle(body) {
         '[{"text":"soal","options":["A","B","C","D"],"correct":0,"explanation":"pembahasan singkat"}]';
       const reply = await askGroq(system,
         "Buat " + count + " soal pilihan ganda tentang: " + topic +
-        "\nObrolan grup terakhir:\n" + context, body.groqKey);
+        "\nObrolan grup terakhir:\n" + context, body.groqKey, body.sessionToken);
       const match = reply.match(/\[[\s\S]*\]/);
       if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan soal yang valid. Coba lagi." };
       questions = sanitizeQuestions(JSON.parse(match[0]));
