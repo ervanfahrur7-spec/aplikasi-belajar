@@ -82,6 +82,15 @@
   .segmented button:last-child { border-radius:0 6px 6px 0; }
   h2 { font-size:17px; margin:14px 0 8px; }
   h3 { font-size:15px; margin:12px 0 6px; }
+  .hero { border-radius:14px; padding:18px; margin-bottom:12px; color:#fff; background:linear-gradient(135deg,#4f46e5,#7c3aed 55%,#db2777); }
+  .hero h2 { margin:0 0 4px; font-size:21px; }
+  .hero p { margin:0; opacity:.92; font-size:14px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 4px; }
+  .chips button { border-radius:999px; padding:7px 13px; font-size:13px; }
+  .fitur { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:12px; }
+  .fitur button { text-align:left; padding:14px; border-radius:12px; }
+  .fitur .judul { font-weight:bold; display:block; margin-bottom:3px; }
+  .fitur .isi { font-size:13px; color:#666; }
   .err { color:#b91c1c; font-size:14px; margin:8px 0; white-space:pre-wrap; }
 </style>
 </head>
@@ -107,6 +116,21 @@
 
   <!-- CHAT TUTOR -->
   <section id="view-tutor">
+    <div class="hero">
+      <h2 id="heroSapa">Halo, mau belajar apa hari ini?</h2>
+      <p id="heroMotivasi">Tanya tutor AI, diskusi bareng temen, atau adu cepat kuis di grup.</p>
+      <div class="chips">
+        <button onclick="isiContoh('Jelaskan fotosintesis dengan bahasa sederhana')">Fotosintesis</button>
+        <button onclick="isiContoh('Bantu selesaikan: 3x + 5 = 20')">Persamaan linear</button>
+        <button onclick="isiContoh('Buatkan kuis 5 soal tentang sejarah Indonesia')">Kuis sejarah</button>
+        <button onclick="isiContoh('Jelaskan perbedaan present tense dan past tense')">Grammar Inggris</button>
+      </div>
+    </div>
+    <div class="fitur">
+      <button onclick="showView('diskusi')"><span class="judul">Diskusi temen</span><span class="isi">Ruang grup, telponan, bagi layar</span></button>
+      <button onclick="showView('jadwal')"><span class="judul">Jadwal belajar</span><span class="isi">Atur waktu dan pengingat</span></button>
+      <button onclick="showView('catatan')"><span class="judul">Catatan</span><span class="isi">Simpan jawaban penting</span></button>
+    </div>
     <div class="card">
       <div class="row" style="align-items:center">
         <div><strong>Kunci AI sendiri</strong><div class="muted" id="ownKeyStatus"></div></div>
@@ -1421,6 +1445,23 @@ window.addEventListener("beforeunload", () => {
       { type: "application/json" }));
   }
 });
+
+function isiContoh(teks) { const el = $("tutorInput"); el.value = teks; el.focus(); }
+(function heroHarian() {
+  const jam = new Date().getHours();
+  const sapa = jam < 11 ? "Selamat pagi" : jam < 15 ? "Selamat siang" : jam < 19 ? "Selamat sore" : "Selamat malam";
+  const motivasi = [
+    "Sedikit-sedikit lama-lama jadi bukit. Mulai dari satu pertanyaan dulu.",
+    "Belajar bareng temen biasanya lebih nempel. Coba buat ruang diskusi.",
+    "Bingung materi? Tanya tutor AI, minta dijelasin langkah demi langkah.",
+    "Uji pemahamanmu pakai mode kuis, atau adu cepat bareng grup.",
+    "Simpan jawaban yang penting ke Catatan biar gampang dibuka lagi.",
+  ];
+  const hari = Math.floor(Date.now() / 86400000);
+  const a = $("heroSapa"), b = $("heroMotivasi");
+  if (a) a.textContent = sapa + ", mau belajar apa hari ini?";
+  if (b) b.textContent = motivasi[hari % motivasi.length];
+})();
 </script>
 <script>
 let installPrompt = null;
