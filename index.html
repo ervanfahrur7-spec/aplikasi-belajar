@@ -690,6 +690,20 @@
   .tool-stat div { background:rgba(240,253,250,.85); border:1px solid var(--garis); border-radius:14px; padding:10px; text-align:center; }
   .tool-stat b { display:block; font-size:20px; }
   .tool-stat small { color:var(--teks2); }
+  /* ===== Bantuan: laporan bug / usulan fitur / FAQ ===== */
+  .bantuan-aksi { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .bantuan-aksi button { padding:11px 8px; border-radius:14px; font-weight:600; }
+  .bantuan-form { margin-top:10px; padding:12px; border-radius:18px; text-align:left;
+    background:linear-gradient(135deg,rgba(204,251,241,.65),rgba(207,250,254,.55));
+    border:1px solid var(--garis); box-shadow:var(--bayang); }
+  .bantuan-form label:first-child { margin-top:0; }
+  .bantuan-form textarea { min-height:96px; resize:vertical; }
+  .bantuan-aksi-form { display:flex; gap:8px; margin-top:12px; }
+  .bantuan-aksi-form .primary { flex:1; padding:12px; border-radius:14px; }
+  .bantuan-status { margin:10px 0 0; font-size:13px; color:#0f766e; }
+  .faq details { border-bottom:1px solid rgba(13,84,94,.08); padding:9px 0; }
+  .faq summary { cursor:pointer; font-weight:600; font-size:14px; color:var(--teks); }
+  .faq p { margin:6px 0 2px; font-size:13.5px; color:var(--teks2); line-height:1.5; }
 </style>
 </head>
 <body>
@@ -1158,6 +1172,23 @@ let posterState = { template: "pengumuman", ukuran: "persegi", judul: "PENGUMUMA
 let kalkExpr = "";
 let swJalan = false, swMulai = 0, swTotal = 0, swTimer = null;
 let tmSisa = 0, tmTimer = null;
+let bantuanJenis = null; // "bug" | "fitur" | null
+let bantuanDraft = { judul: "", isi: "", nama: null, email: null };
+// FAQ di atas juga: renderAkun awal memanggil bantuanHtml sebelum bagian bantuan di bawah.
+const FAQ_BANTUAN = [
+  ["Kenapa harus masuk dengan Google?",
+   "Masuk itu opsional. Kalau masuk, chat, flashcard, catatan, jadwal, streak, dan kunci AI kamu tersinkron ke semua perangkat. Tanpa masuk, data hanya tersimpan di perangkat ini."],
+  ["Streak belajar itu apa dan bagaimana cara menjaganya?",
+   "Streak adalah jumlah hari beruntun kamu mencapai target belajar harian. Selesaikan sesi belajar atau Pomodoro sebelum hari berganti. Setiap 7 hari streak kamu dapat streak freeze yang otomatis menolong satu hari yang terlewat."],
+  ["Bagaimana cara memakai plugin?",
+   "Aktifkan plugin di Pengaturan profil ini, lalu buka dari tombol Plugin di halaman Chat. Ada Pembuat Poster, Kalkulator, Penghitung Kata, Timer & Stopwatch, dan Konverter Satuan."],
+  ["Kunci AI sendiri itu untuk apa?",
+   "Kunci Groq atau Gemini pribadi membuat pemakaian AI memakai kuota kamu sendiri, bukan kuota bersama. Atur di kartu Otak AI & kunci sendiri di halaman Chat. Kalau sudah masuk, kunci tersimpan terenkripsi di akunmu."],
+  ["Bagaimana cara diskusi bareng teman?",
+   "Buka menu Diskusi, buat ruang baru, lalu bagikan kode undangan 6 karakternya ke teman. Teman tinggal memasukkan kode itu untuk gabung, bisa chat, telponan, dan kuis bareng."],
+  ["Data saya hilang, bagaimana?",
+   "Kalau belum masuk, data tersimpan di browser atau APK perangkat ini saja, jadi bisa hilang kalau data aplikasi dibersihkan. Masuk dengan Google supaya data tersinkron dan aman di perangkat lain."],
+];
 
 let tutorMenunggu = ""; // teks indikator saat menunggu jawaban tutor
 let akunPunyaKunci = false; // kunci Groq di akun
@@ -4351,8 +4382,119 @@ function pengaturanHtml() {
       '<label class="saklar"><input type="checkbox" ' + (d.plugin[p.id] ? "checked" : "") +
       ' onchange="setPlugin(\'' + p.id + '\', this.checked); renderAkun()" aria-label="Aktifkan ' + esc(p.nama) + '"><i></i></label></div>';
   });
+  h += bantuanHtml();
   h += '</div>';
   return h;
+}
+
+// ----- Bantuan: laporan bug / usulan fitur lewat email + FAQ -----
+function bantuanHtml() {
+  let h = '<div class="bantuan"><h4>Bantuan</h4>' +
+    '<p class="muted" style="margin:0 0 8px">Ada masalah atau ide fitur? Kirim ke pengembang lewat email.</p>' +
+    '<div class="bantuan-aksi">' +
+    '<button type="button" id="btnBantuanBug" class="' + (bantuanJenis === "bug" ? "primary" : "") +
+    '" onclick="bukaFormBantuan(\'bug\')">Laporkan bug</button>' +
+    '<button type="button" id="btnBantuanFitur" class="' + (bantuanJenis === "fitur" ? "primary" : "") +
+    '" onclick="bukaFormBantuan(\'fitur\')">Usulkan fitur</button></div>' +
+    '<div id="bantuanFormBox">' + (bantuanJenis ? formBantuanHtml() : "") + '</div>' +
+    '<h4>Pertanyaan umum</h4><div class="faq">';
+  FAQ_BANTUAN.forEach((f) => {
+    h += '<details><summary>' + esc(f[0]) + '</summary><p>' + esc(f[1]) + '</p></details>';
+  });
+  h += '</div></div>';
+  return h;
+}
+function formBantuanHtml() {
+  const bug = bantuanJenis === "bug";
+  const nama = bantuanDraft.nama !== null ? bantuanDraft.nama
+    : (akun && akun.user ? akun.user.name || "" : "");
+  const email = bantuanDraft.email !== null ? bantuanDraft.email
+    : (akun && akun.user ? akun.user.email || "" : "");
+  return '<div class="bantuan-form">' +
+    '<label for="bantuanJudul">' + (bug ? "Judul laporan" : "Judul usulan") + '</label>' +
+    '<input id="bantuanJudul" maxlength="120" value="' + esc(bantuanDraft.judul) +
+    '" placeholder="' + (bug ? "Contoh: Tombol kirim tidak bisa ditekan" : "Contoh: Tambahkan mode gelap") +
+    '" oninput="simpanDraftBantuan()">' +
+    '<label for="bantuanIsi">' + (bug ? "Isi laporan" : "Isi usulan") + '</label>' +
+    '<textarea id="bantuanIsi" maxlength="4000" placeholder="' +
+    (bug ? "Ceritakan detailnya: apa yang terjadi, kapan, dan langkahnya..."
+         : "Jelaskan fitur yang kamu mau dan manfaatnya...") +
+    '" oninput="simpanDraftBantuan()">' + esc(bantuanDraft.isi) + '</textarea>' +
+    '<label for="bantuanNama">Nama kamu (opsional)</label>' +
+    '<input id="bantuanNama" maxlength="80" value="' + esc(nama) + '" oninput="simpanDraftBantuan()">' +
+    '<label for="bantuanEmail">Email kamu (opsional)</label>' +
+    '<input id="bantuanEmail" type="email" maxlength="120" value="' + esc(email) + '" oninput="simpanDraftBantuan()">' +
+    '<p class="muted" style="margin:10px 0 0">Laporan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.</p>' +
+    '<div class="bantuan-aksi-form">' +
+    '<button type="button" class="primary" onclick="kirimBantuan()">Kirim lewat email</button>' +
+    '<button type="button" onclick="tutupFormBantuan()">Batal</button></div>' +
+    '<p class="bantuan-status" id="bantuanStatus"></p></div>';
+}
+function bukaFormBantuan(jenis) {
+  bantuanJenis = jenis === "fitur" ? "fitur" : "bug";
+  const box = $("bantuanFormBox");
+  if (box) box.innerHTML = formBantuanHtml();
+  ["btnBantuanBug", "btnBantuanFitur"].forEach((id) => {
+    const b = $(id);
+    if (b) b.classList.toggle("primary",
+      (id === "btnBantuanBug") === (bantuanJenis === "bug"));
+  });
+  terapkanBahasa();
+  const judul = $("bantuanJudul");
+  if (judul) { judul.scrollIntoView({ block: "nearest" }); judul.focus({ preventScroll: true }); }
+}
+function tutupFormBantuan() {
+  bantuanJenis = null;
+  const box = $("bantuanFormBox");
+  if (box) box.innerHTML = "";
+  ["btnBantuanBug", "btnBantuanFitur"].forEach((id) => {
+    const b = $(id); if (b) b.classList.remove("primary");
+  });
+}
+function simpanDraftBantuan() {
+  const ambil = (id) => { const el = $(id); return el ? el.value : ""; };
+  bantuanDraft = { judul: ambil("bantuanJudul"), isi: ambil("bantuanIsi"),
+    nama: ambil("bantuanNama"), email: ambil("bantuanEmail") };
+}
+function buatMailtoBantuan(jenis, judul, isi, nama, email) {
+  const labelJenis = jenis === "fitur" ? "Usulan fitur" : "Laporan bug";
+  const bahasa = { id: "Indonesia", en: "English", zh: "中文 (Mandarin)" }[bahasaApp()] || "Indonesia";
+  const pelapor = [nama, email].filter(Boolean).join(" (" ) + (nama && email ? ")" : "");
+  const subjek = "[Xuexi 学] " + labelJenis + ": " + judul;
+  const badan = [
+    "Halo, saya mau mengirim " + labelJenis.toLowerCase() + " untuk Xuexi 学.",
+    "",
+    "Judul: " + judul,
+    "Isi:",
+    isi,
+    "",
+    "Pelapor: " + (pelapor || "-"),
+    "Versi aplikasi: Xuexi 学 1.6",
+    "Bahasa aplikasi: " + bahasa,
+    "Perangkat: " + (navigator.userAgent || "-"),
+  ].join("\n");
+  return "mailto:ervanfahrur7@gmail.com?subject=" + encodeURIComponent(subjek) +
+    "&body=" + encodeURIComponent(badan);
+}
+function kirimBantuan() {
+  simpanDraftBantuan();
+  const judul = bantuanDraft.judul.trim(), isi = bantuanDraft.isi.trim();
+  const status = $("bantuanStatus");
+  if (!judul) {
+    if (status) status.textContent = "Judulnya diisi dulu ya.";
+    const el = $("bantuanJudul"); if (el) el.focus();
+    return;
+  }
+  if (!isi) {
+    if (status) status.textContent = "Isinya diisi dulu ya, ceritakan detailnya.";
+    const el = $("bantuanIsi"); if (el) el.focus();
+    return;
+  }
+  const link = buatMailtoBantuan(bantuanJenis, judul, isi,
+    (bantuanDraft.nama || "").trim(), (bantuanDraft.email || "").trim());
+  if (status) status.textContent =
+    "Aplikasi email dibuka. Kalau tidak terbuka, kirim manual ke ervanfahrur7@gmail.com ya.";
+  window.location.href = link;
 }
 function perbaruiTombolPlugin() {
   const ada = PLUGIN_DEF.some((p) => pluginAktif(p.id));
@@ -4780,6 +4922,36 @@ const KAMUS_EN = {
   "Menit": "Minutes", "Mulai timer": "Start timer", "Berhenti": "Stop",
   "Kategori": "Category", "Nilai": "Value", "Dari": "From", "Ke": "To",
   "Panjang": "Length", "Berat": "Weight", "Suhu": "Temperature",
+  "Bantuan": "Help",
+  "Ada masalah atau ide fitur? Kirim ke pengembang lewat email.": "Found a problem or have a feature idea? Email the developer.",
+  "Laporkan bug": "Report a bug",
+  "Usulkan fitur": "Suggest a feature",
+  "Pertanyaan umum": "Frequently asked questions",
+  "Judul laporan": "Report title",
+  "Judul usulan": "Suggestion title",
+  "Isi laporan": "Report details",
+  "Isi usulan": "Suggestion details",
+  "Nama kamu (opsional)": "Your name (optional)",
+  "Email kamu (opsional)": "Your email (optional)",
+  "Contoh: Tombol kirim tidak bisa ditekan": "Example: The send button cannot be tapped",
+  "Contoh: Tambahkan mode gelap": "Example: Add a dark mode",
+  "Ceritakan detailnya: apa yang terjadi, kapan, dan langkahnya...": "Tell us the details: what happened, when, and the steps...",
+  "Jelaskan fitur yang kamu mau dan manfaatnya...": "Describe the feature you want and how it would help...",
+  "Kirim lewat email": "Send via email",
+  "Batal": "Cancel",
+  "Laporan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "Your report is sent through your email app to ervanfahrur7@gmail.com. The subject and message are filled in automatically; just press send in your email app.",
+  "Kenapa harus masuk dengan Google?": "Why sign in with Google?",
+  "Masuk itu opsional. Kalau masuk, chat, flashcard, catatan, jadwal, streak, dan kunci AI kamu tersinkron ke semua perangkat. Tanpa masuk, data hanya tersimpan di perangkat ini.": "Signing in is optional. If you sign in, your chats, flashcards, notes, schedule, streak, and AI keys sync across devices. Without signing in, data stays on this device only.",
+  "Streak belajar itu apa dan bagaimana cara menjaganya?": "What is a study streak and how do I keep it?",
+  "Streak adalah jumlah hari beruntun kamu mencapai target belajar harian. Selesaikan sesi belajar atau Pomodoro sebelum hari berganti. Setiap 7 hari streak kamu dapat streak freeze yang otomatis menolong satu hari yang terlewat.": "A streak is the number of consecutive days you reach your daily study target. Finish a study session or Pomodoro before the day ends. Every 7 streak days you earn a streak freeze that automatically covers one missed day.",
+  "Bagaimana cara memakai plugin?": "How do I use plugins?",
+  "Aktifkan plugin di Pengaturan profil ini, lalu buka dari tombol Plugin di halaman Chat. Ada Pembuat Poster, Kalkulator, Penghitung Kata, Timer & Stopwatch, dan Konverter Satuan.": "Enable a plugin in these profile Settings, then open it from the Plugin button on the Chat page. There is a Poster Maker, Calculator, Word Counter, Timer & Stopwatch, and Unit Converter.",
+  "Kunci AI sendiri itu untuk apa?": "What is my own AI key for?",
+  "Kunci Groq atau Gemini pribadi membuat pemakaian AI memakai kuota kamu sendiri, bukan kuota bersama. Atur di kartu Otak AI & kunci sendiri di halaman Chat. Kalau sudah masuk, kunci tersimpan terenkripsi di akunmu.": "A personal Groq or Gemini key makes AI usage count against your own quota instead of the shared one. Set it up in the AI brain & your own key card on the Chat page. When signed in, the key is stored encrypted in your account.",
+  "Bagaimana cara diskusi bareng teman?": "How do I discuss with friends?",
+  "Buka menu Diskusi, buat ruang baru, lalu bagikan kode undangan 6 karakternya ke teman. Teman tinggal memasukkan kode itu untuk gabung, bisa chat, telponan, dan kuis bareng.": "Open the Discuss menu, create a new room, then share its 6-character invite code with friends. They just enter the code to join, and you can chat, call, and take quizzes together.",
+  "Data saya hilang, bagaimana?": "My data is gone, what happened?",
+  "Kalau belum masuk, data tersimpan di browser atau APK perangkat ini saja, jadi bisa hilang kalau data aplikasi dibersihkan. Masuk dengan Google supaya data tersinkron dan aman di perangkat lain.": "If you are not signed in, data is stored only in this device's browser or APK, so it can be lost if app data is cleared. Sign in with Google so your data syncs and stays safe on other devices.",
 };
 const KAMUS_ZH = {
   "Bagikan": "分享", "Polos": "简洁", "Warna": "彩色", "Masuk": "登录",
@@ -4886,13 +5058,43 @@ const KAMUS_ZH = {
   "Menit": "分钟", "Mulai timer": "开始计时", "Berhenti": "停止",
   "Kategori": "类别", "Nilai": "数值", "Dari": "从", "Ke": "到",
   "Panjang": "长度", "Berat": "重量", "Suhu": "温度",
+  "Bantuan": "帮助",
+  "Ada masalah atau ide fitur? Kirim ke pengembang lewat email.": "遇到问题或有功能建议？通过电子邮件发送给开发者。",
+  "Laporkan bug": "报告问题",
+  "Usulkan fitur": "建议新功能",
+  "Pertanyaan umum": "常见问题",
+  "Judul laporan": "报告标题",
+  "Judul usulan": "建议标题",
+  "Isi laporan": "报告内容",
+  "Isi usulan": "建议内容",
+  "Nama kamu (opsional)": "你的名字（可选）",
+  "Email kamu (opsional)": "你的电子邮件（可选）",
+  "Contoh: Tombol kirim tidak bisa ditekan": "例如：发送按钮无法点击",
+  "Contoh: Tambahkan mode gelap": "例如：添加深色模式",
+  "Ceritakan detailnya: apa yang terjadi, kapan, dan langkahnya...": "请详细说明：发生了什么、什么时候、操作步骤……",
+  "Jelaskan fitur yang kamu mau dan manfaatnya...": "说明你想要的功能以及它的用途……",
+  "Kirim lewat email": "通过电子邮件发送",
+  "Batal": "取消",
+  "Laporan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "报告将通过你的电子邮件应用发送到 ervanfahrur7@gmail.com。主题和内容已自动填写，只需在电子邮件应用中点击发送。",
+  "Kenapa harus masuk dengan Google?": "为什么要用 Google 登录？",
+  "Masuk itu opsional. Kalau masuk, chat, flashcard, catatan, jadwal, streak, dan kunci AI kamu tersinkron ke semua perangkat. Tanpa masuk, data hanya tersimpan di perangkat ini.": "登录是可选的。登录后，你的对话、闪卡、笔记、日程、连续学习记录和 AI 密钥会在所有设备间同步。不登录时，数据仅保存在此设备上。",
+  "Streak belajar itu apa dan bagaimana cara menjaganya?": "什么是连续学习记录，如何保持？",
+  "Streak adalah jumlah hari beruntun kamu mencapai target belajar harian. Selesaikan sesi belajar atau Pomodoro sebelum hari berganti. Setiap 7 hari streak kamu dapat streak freeze yang otomatis menolong satu hari yang terlewat.": "连续学习记录是你连续达到每日学习目标的天数。在一天结束前完成一次学习或番茄钟。每连续学习 7 天，你会获得一次冻结机会，自动弥补错过的一天。",
+  "Bagaimana cara memakai plugin?": "如何使用插件？",
+  "Aktifkan plugin di Pengaturan profil ini, lalu buka dari tombol Plugin di halaman Chat. Ada Pembuat Poster, Kalkulator, Penghitung Kata, Timer & Stopwatch, dan Konverter Satuan.": "在此个人资料设置中启用插件，然后从聊天页面的插件按钮打开。有海报制作、计算器、字数统计、计时器和秒表以及单位换算。",
+  "Kunci AI sendiri itu untuk apa?": "自己的 AI 密钥有什么用？",
+  "Kunci Groq atau Gemini pribadi membuat pemakaian AI memakai kuota kamu sendiri, bukan kuota bersama. Atur di kartu Otak AI & kunci sendiri di halaman Chat. Kalau sudah masuk, kunci tersimpan terenkripsi di akunmu.": "个人 Groq 或 Gemini 密钥会让 AI 使用量计入你自己的配额，而不是共享配额。在聊天页面的 AI 模型与你的密钥卡片中设置。登录后，密钥会加密保存在你的账户中。",
+  "Bagaimana cara diskusi bareng teman?": "如何和朋友一起讨论？",
+  "Buka menu Diskusi, buat ruang baru, lalu bagikan kode undangan 6 karakternya ke teman. Teman tinggal memasukkan kode itu untuk gabung, bisa chat, telponan, dan kuis bareng.": "打开讨论菜单，创建新房间，然后把 6 位邀请码分享给朋友。朋友输入邀请码即可加入，可以聊天、通话和一起答题。",
+  "Data saya hilang, bagaimana?": "我的数据不见了，怎么办？",
+  "Kalau belum masuk, data tersimpan di browser atau APK perangkat ini saja, jadi bisa hilang kalau data aplikasi dibersihkan. Masuk dengan Google supaya data tersinkron dan aman di perangkat lain.": "如果未登录，数据仅保存在此设备的浏览器或 APK 中，清除应用数据时可能会丢失。使用 Google 登录可让数据同步，并在其他设备上安全保存。",
 };
 const teksAsli = new WeakMap();
 let bahasaObserver = null, bahasaTimer = null;
 function terjemahkanNode(root) {
   const kamus = bahasaApp() === "en" ? KAMUS_EN : bahasaApp() === "zh" ? KAMUS_ZH : null;
   const elemen = root.querySelectorAll(
-    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .plugin-kartu small, #view-plugin p");
+    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .pengaturan strong, .bantuan summary, .bantuan p, .plugin-kartu small, #view-plugin p");
   const proses = (node) => {
     if (!teksAsli.has(node)) teksAsli.set(node, node.nodeValue);
     const asli = teksAsli.get(node);
