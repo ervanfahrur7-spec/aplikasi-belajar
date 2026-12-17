@@ -1,7 +1,9 @@
 // Aplikasi Belajar (versi publik standalone) - API serverless untuk Vercel.
 // Penyimpanan bersama: Upstash Redis REST (env UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN).
 // Tanpa env itu, dipakai memori sementara HANYA untuk tes lokal (tidak awet, tidak terbagi antar server).
-// Tutor AI: Groq (env GROQ_API_KEY, hanya di server, tidak pernah dikirim ke frontend).
+// Tutor AI: Groq (env GROQ_API_KEY bersama, atau kunci sendiri per pengguna/akun)
+// atau Gemini (kunci sendiri per pengguna/akun). Semua kunci hanya di server,
+// tidak pernah dikirim kembali ke frontend.
 
 const crypto = require("crypto");
 
@@ -141,57 +143,197 @@ async function appendMessage(code, msg) {
   return m;
 }
 
-// ---------- Groq ----------
+// ---------- Otak AI: Groq & Gemini ----------
+// Pilihan provider datang dari frontend (body.provider: "groq" | "gemini").
+// Gemini selalu pakai kunci pengguna sendiri (lokal yang dikirim sekali per
+// permintaan, atau kunci akun terenkripsi). Pindah otomatis ke Groq hanya
+// bila pengguna menyalakan toggle-nya (body.fallbackGroq), dan jawabannya
+// diberi catatan supaya tidak diam-diam berganti provider.
+const aiProvider = (body) => (body && body.provider === "gemini" ? "gemini" : "groq");
+const aiDeep = (body) => Boolean(body && body.deep);
+const aiFallback = (body) => Boolean(body && body.fallbackGroq);
+
 async function groqKey(ownKey, sessionToken) {
   const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
   if (userKey && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
-    throw { status: 400, message: "Kunci AI sendiri tidak valid. Periksa lagi kunci Groq kamu di menu Kunci AI sendiri." };
+    throw { status: 400, message: "Kunci AI sendiri tidak valid. Periksa lagi kunci Groq kamu di menu Otak AI & kunci sendiri." };
   }
   // Kunci per akun: didekripsi di server hanya untuk memanggil Groq atas nama
   // pemilik akun, tidak pernah dikirim kembali ke frontend.
-  const accountKey = userKey ? "" : await accountGroqKey(sessionToken);
+  const accountKey = userKey ? "" : await accountKeyFor(sessionToken, "groq");
   const key = userKey || accountKey || process.env.GROQ_API_KEY || "";
   if (!key) {
     throw {
       status: 503,
       message:
-        "Tutor AI belum aktif: masukkan kunci Groq gratis kamu sendiri di menu Kunci AI sendiri.",
+        "Tutor AI belum aktif: masukkan kunci Groq gratis kamu sendiri di menu Otak AI & kunci sendiri.",
     };
   }
   return key;
 }
 
-async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken) {
+async function geminiKey(ownKey, sessionToken) {
+  const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
+  if (userKey && !/^[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
+    throw { status: 400, gemini: true, message: "Kunci Gemini tidak valid. Periksa lagi kunci Gemini kamu di menu Otak AI & kunci sendiri." };
+  }
+  const key = userKey || (await accountKeyFor(sessionToken, "gemini"));
+  if (!key) {
+    throw {
+      status: 503, gemini: true,
+      message: "Otak Gemini dipilih, tapi kunci Gemini kamu belum diisi. Isi kunci Gemini gratis dari aistudio.google.com/apikey di menu Otak AI & kunci sendiri, atau pindah lagi ke Groq.",
+    };
+  }
+  return key;
+}
+
+async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken, deep) {
   const key = await groqKey(ownKey, sessionToken);
   const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      temperature: 0.6,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-    }),
-  });
+  let res;
+  try {
+    res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        temperature: 0.6,
+        // Berpikir mendalam: reasoning penuh + ruang jawaban lebih besar.
+        // Mode biasa: reasoning ringan biar cepat dan hemat kuota.
+        reasoning_effort: deep ? "high" : "low",
+        max_tokens: deep ? 4096 : 2048,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+    });
+  } catch {
+    throw { status: 502, message: "Tidak bisa menghubungi Tutor AI (Groq). Cek koneksi internet lalu coba lagi." };
+  }
   if (!res.ok) {
     const t = await res.text().catch(() => "");
+    if (res.status === 401 || res.status === 403)
+      throw { status: 502, message: "Kunci AI ditolak Groq. Periksa lagi kunci Groq kamu di menu Otak AI & kunci sendiri." };
+    if (res.status === 429)
+      throw { status: 502, message: "Kuota Groq lagi habis/terlalu ramai. Tunggu sebentar lalu coba lagi, atau pakai kunci AI sendiri." };
     throw { status: 502, message: "Groq menolak permintaan (" + res.status + "). " + t.slice(0, 200) };
   }
   const data = await res.json();
   return (data.choices && data.choices[0] && data.choices[0].message.content) || "";
 }
 
-// Tutor AI membaca gambar soal (model vision Groq).
-async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey, sessionToken) {
+// Panggil Gemini API (generativelanguage.googleapis.com). parts: array part
+// Gemini ({text} / {inlineData:{mimeType,data}}).
+async function askGemini(systemPrompt, parts, ownKey, sessionToken, deep) {
+  const key = await geminiKey(ownKey, sessionToken);
+  const model = (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+    encodeURIComponent(model) + ":generateContent";
+  const buatBody = (pakaiThinking) => {
+    const generationConfig = {
+      temperature: 0.6,
+      maxOutputTokens: deep ? 8192 : 4096,
+    };
+    // Berpikir mendalam: thinking budget besar bila model/API mendukungnya.
+    if (deep && pakaiThinking) generationConfig.thinkingConfig = { thinkingBudget: 16384 };
+    return JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: "user", parts }],
+      generationConfig,
+    });
+  };
+  let res;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: buatBody(attempt === 0),
+      });
+    } catch {
+      throw { status: 502, gemini: true, message: "Tidak bisa menghubungi Gemini. Cek koneksi internet lalu coba lagi, atau pindah ke Groq di menu Otak AI." };
+    }
+    if (res.ok) break;
+    const t = await res.text().catch(() => "");
+    // Model yang tidak mendukung thinkingConfig: coba sekali lagi tanpa itu.
+    if (deep && attempt === 0 && res.status === 400 && /thinking/i.test(t)) continue;
+    if (res.status === 429)
+      throw { status: 502, gemini: true, quota: true, message: "Kuota Gemini gratis kamu lagi habis/terlalu ramai (kuota gratisnya memang kecil, sekitar 20 chat per hari untuk model Flash). Tunggu sampai kuota pulih, atau pindah ke Groq di menu Otak AI." };
+    if (res.status === 400 && /api.?key/i.test(t))
+      throw { status: 502, gemini: true, message: "Kunci Gemini ditolak. Periksa lagi kunci Gemini kamu di menu Otak AI & kunci sendiri (buat di aistudio.google.com/apikey)." };
+    if (res.status === 401 || res.status === 403)
+      throw { status: 502, gemini: true, message: "Kunci Gemini ditolak (" + res.status + "). Periksa lagi kunci Gemini kamu, atau pindah ke Groq." };
+    throw { status: 502, gemini: true, message: "Gemini menolak permintaan (" + res.status + "). " + t.slice(0, 200) };
+  }
+  const data = await res.json().catch(() => ({}));
+  const cand = data.candidates && data.candidates[0];
+  const text = ((cand && cand.content && cand.content.parts) || [])
+    .map((part) => part.text || "").join("").trim();
+  if (!text) {
+    const alasan = cand && cand.finishReason ? " (" + cand.finishReason + ")" : "";
+    throw { status: 502, gemini: true, message: "Gemini tidak memberi jawaban" + alasan + ". Coba lagi, atau pindah ke Groq di menu Otak AI." };
+  }
+  return text;
+}
+
+// Satu pintu untuk semua aksi AI teks. Mengembalikan { text, provider, note };
+// note terisi hanya bila fallback ke Groq benar-benar dipakai.
+async function askAI(systemPrompt, userPrompt, body) {
+  const deep = aiDeep(body);
+  if (aiProvider(body) === "gemini") {
+    try {
+      const text = await askGemini(systemPrompt, [{ text: userPrompt }],
+        body.geminiKey, body.sessionToken, deep);
+      return { text, provider: "gemini", note: "" };
+    } catch (e) {
+      if (!aiFallback(body)) throw e;
+      try {
+        const text = await askGroq(systemPrompt, userPrompt, body.groqKey, body.sessionToken, deep);
+        return { text, provider: "groq",
+          note: "\n\nCatatan: Gemini lagi tidak bisa dipakai (" + (e.message || "error") +
+            ") Jadi jawaban ini pakai Groq, karena mode otomatis pindah ke Groq kamu nyalakan." };
+      } catch (e2) {
+        throw { status: 502, message: (e.message || "Gemini gagal.") +
+          " Otomatis pindah ke Groq juga gagal: " + (e2.message || "Groq gagal.") };
+      }
+    }
+  }
+  const text = await askGroq(systemPrompt, userPrompt, body.groqKey, body.sessionToken, deep);
+  return { text, provider: "groq", note: "" };
+}
+
+// Tutor AI membaca gambar soal (Groq vision atau Gemini multimodal).
+async function askAIVision(systemPrompt, userText, imageDataUrl, body) {
   if (typeof imageDataUrl !== "string" ||
       !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))
     throw { status: 400, message: "Gambar tidak valid. Coba foto atau upload ulang gambar soalnya (JPG/PNG)." };
   if (imageDataUrl.length > 1800000)
     throw { status: 413, message: "Gambar terlalu besar. Coba foto ulang dari jarak lebih dekat atau pakai gambar yang lebih kecil." };
-  const key = await groqKey(ownKey, sessionToken);
+  const deep = aiDeep(body);
+  if (aiProvider(body) === "gemini") {
+    const cocok = imageDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    try {
+      const text = await askGemini(systemPrompt,
+        [{ text: userText }, { inlineData: { mimeType: cocok[1], data: cocok[2] } }],
+        body.geminiKey, body.sessionToken, deep);
+      if (!text.trim())
+        throw { status: 502, gemini: true, message: "Gemini tidak bisa membaca soal di foto itu. Coba foto lebih dekat, terang, dan tidak miring." };
+      return { text, provider: "gemini", note: "" };
+    } catch (e) {
+      if (!aiFallback(body)) throw e;
+      const hasil = await askGroqVision(systemPrompt, userText, imageDataUrl, body, deep);
+      return { text: hasil, provider: "groq",
+        note: "\n\nCatatan: Gemini lagi tidak bisa dipakai (" + (e.message || "error") +
+          ") Jadi foto ini dibaca Groq, karena mode otomatis pindah ke Groq kamu nyalakan." };
+    }
+  }
+  const text = await askGroqVision(systemPrompt, userText, imageDataUrl, body, deep);
+  return { text, provider: "groq", note: "" };
+}
+
+async function askGroqVision(systemPrompt, userText, imageDataUrl, body, deep) {
+  const key = await groqKey(body.groqKey, body.sessionToken);
   const model = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
   let res;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -202,8 +344,8 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey, sessi
       body: JSON.stringify({
         model,
         temperature: 0.4,
-        max_tokens: 1500,
-        reasoning_effort: "none",
+        max_tokens: deep ? 3000 : 1500,
+        reasoning_effort: deep ? "high" : "none",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: [
@@ -223,7 +365,7 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey, sessi
   if (!res.ok) {
     await res.text().catch(() => "");
     if (res.status === 401 || res.status === 403)
-      throw { status: 502, message: "Kunci AI ditolak Groq. Periksa lagi kunci Groq kamu di menu Kunci AI sendiri." };
+      throw { status: 502, message: "Kunci AI ditolak Groq. Periksa lagi kunci Groq kamu di menu Otak AI & kunci sendiri." };
     if (res.status === 413)
       throw { status: 413, message: "Gambar terlalu besar buat Tutor AI. Coba foto ulang lebih dekat biar soalnya jelas tapi file-nya kecil." };
     if (res.status === 429)
@@ -238,13 +380,31 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey, sessi
 }
 
 const MODE_PROMPT = {
-  jelaskan: "Jelaskan materi dengan bahasa sederhana, pakai contoh sehari-hari, dan akhiri dengan rangkuman 1-2 kalimat.",
-  pr: "Bantu PR langkah demi langkah. Jangan langsung kasih jawaban akhir di awal; tuntun satu langkah, jelaskan alasannya, baru sampai jawaban akhir.",
+  jelaskan: "Jelaskan materi bertahap dari yang paling dasar, pakai contoh sehari-hari yang dekat dengan siswa, lalu contoh soal singkat bila cocok. Akhiri dengan rangkuman 1-2 kalimat.",
+  pr: "Bantu PR dengan membimbing, bukan mengerjakan untuk siswa. Mulai dari memahami soal dan langkah pertama beserta alasannya, lalu ajukan satu pertanyaan cek singkat supaya siswa mencoba langkah berikutnya. Jangan langsung kasih jawaban akhir di awal; jawaban akhir baru diberikan setelah siswa menjawab pertanyaan cek, bilang masih bingung/minta jawaban, atau langkahnya sudah sampai akhir. Kalau siswa salah, tunjukkan letak kelirunya dengan ramah dan beri petunjuk, bukan langsung membetulkan semuanya.",
   kuis: "Buat kuis 5 soal pilihan ganda (A-D) tentang topik ini. Tulis semua soal dulu, kunci jawaban + pembahasan singkat taruh paling bawah terpisah.",
   latihan: "Buat 5 soal latihan bertingkat dari mudah ke sulit, lalu pembahasannya di bawah.",
-  rangkum: "Rangkum materi/teks ini jadi poin-poin penting yang gampang dihafal.",
+  rangkum: "Rangkum materi/teks ini jadi poin-poin penting yang gampang dihafal, kelompokkan per subtopik bila materinya panjang.",
   flashcard: "Buat flashcard format 'Tanya: ...' lalu 'Jawab: ...' untuk tiap kartu, 8 kartu.",
 };
+
+const LEVEL_PROMPT = {
+  SD: "Pakai kata yang sangat sederhana dan kalimat pendek, contoh benda sehari-hari, hindari istilah teknis; kalau harus memakai istilah, jelaskan artinya dengan bahasa anak.",
+  SMP: "Pakai bahasa sederhana, jelaskan istilah baru saat pertama muncul, dan hubungkan materi dengan contoh yang dikenal siswa SMP.",
+  SMA: "Boleh memakai istilah pelajaran yang baku, tapi tetap jelaskan konsep sulit dengan analogi atau contoh sebelum masuk rumus.",
+  SMK: "Boleh memakai istilah baku, dan kaitkan materi dengan praktik/kejuruan atau dunia kerja bila relevan.",
+  Kuliah: "Boleh memakai istilah teknis dan pembahasan yang lebih dalam, tetap runtut dan tunjukkan alasan di balik tiap langkah.",
+};
+
+function tutorSystem(subject, level, mode) {
+  return "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
+    ", pelajaran " + subject + ". " + (LEVEL_PROMPT[level] || LEVEL_PROMPT.SMA) +
+    " Jawab jelas, ramah, dan tidak bertele-tele; sesuaikan panjang jawaban dengan sulitnya pertanyaan. " +
+    "Kalau siswa bilang belum paham, jangan mengulang penjelasan yang sama: pakai contoh atau cara pandang yang berbeda, lebih sederhana, lalu cek lagi. " +
+    "Sesekali saja (tidak setiap pesan, kira-kira setelah penjelasan materi yang penting) akhiri dengan satu pertanyaan cek singkat untuk memastikan siswa paham. " +
+    "Kalau pertanyaan siswa kurang jelas, tanyakan klarifikasi singkat daripada mengarang. " +
+    MODE_PROMPT[mode];
+}
 
 // ---------- kuis ----------
 function sanitizeQuestions(raw) {
@@ -440,7 +600,9 @@ const publicUser = (u) => ({ name: u.name, email: u.email, picture: u.picture })
 
 
 const userKeyKey = (sub) => "ab:userkey:" + sub;
-// Kunci Groq pribadi per akun disimpan terenkripsi AES-256-GCM.
+// Kunci pribadi per akun disimpan terenkripsi AES-256-GCM, per provider:
+// { groq: {iv,tag,data}, gemini: {iv,tag,data} }. Format lama (satu objek
+// enkripsi langsung, kunci Groq) tetap dibaca dan dimigrasi saat menyimpan.
 // Kunci enkripsi diturunkan dari env APP_SECRET milik pemilik aplikasi.
 const appSecret = () => (process.env.APP_SECRET || "").trim();
 function encryptionKey() {
@@ -460,23 +622,38 @@ function decryptSecret(enc) {
   return Buffer.concat([decipher.update(Buffer.from(enc.data, "base64")),
     decipher.final()]).toString("utf8");
 }
-async function accountGroqKey(sessionToken) {
+const isEnc = (v) => Boolean(v && typeof v === "object" && v.iv && v.tag && v.data);
+async function readAccountKeys(sub) {
+  const raw = await storeGet(userKeyKey(sub));
+  if (!raw) return {};
+  if (isEnc(raw)) return { groq: raw }; // format lama: kunci Groq langsung
+  const out = {};
+  if (isEnc(raw.groq)) out.groq = raw.groq;
+  if (isEnc(raw.gemini)) out.gemini = raw.gemini;
+  return out;
+}
+async function accountKeyFor(sessionToken, provider) {
   const token = clean(sessionToken, 200);
   if (!token) return "";
   const session = await storeGet(sessionKey(token));
   if (!session || !session.sub || session.expiresAt <= now()) return "";
-  const enc = await storeGet(userKeyKey(session.sub));
+  const enc = (await readAccountKeys(session.sub))[provider];
   if (!enc) return "";
+  const nama = provider === "gemini" ? "Gemini" : "Groq";
   if (!appSecret())
-    throw { status: 503, message: "Kunci AI akunmu tersimpan terenkripsi, tapi APP_SECRET belum diatur pemilik aplikasi jadi belum bisa dipakai. Minta pemilik mengaturnya, atau isi kunci lokal di perangkat ini." };
+    throw { status: 503, message: "Kunci " + nama + " akunmu tersimpan terenkripsi, tapi APP_SECRET belum diatur pemilik aplikasi jadi belum bisa dipakai. Minta pemilik mengaturnya, atau isi kunci lokal di perangkat ini." };
   try { return decryptSecret(enc); }
   catch {
-    throw { status: 503, message: "Kunci AI akunmu tidak bisa dibuka (APP_SECRET mungkin berubah). Simpan ulang kuncimu di menu Kunci AI sendiri." };
+    throw { status: 503, message: "Kunci " + nama + " akunmu tidak bisa dibuka (APP_SECRET mungkin berubah). Simpan ulang kuncimu di menu Otak AI & kunci sendiri." };
   }
 }
 async function accountKeyInfo(sub) {
+  const keys = await readAccountKeys(sub);
   return {
-    hasAccountKey: Boolean(await storeGet(userKeyKey(sub))),
+    // hasAccountKey dipertahankan = kunci Groq (kompatibilitas frontend lama)
+    hasAccountKey: Boolean(keys.groq),
+    hasGeminiAccountKey: Boolean(keys.gemini),
+    accountKeys: { groq: Boolean(keys.groq), gemini: Boolean(keys.gemini) },
     accountKeyAvailable: Boolean(appSecret()),
   };
 }
@@ -556,6 +733,7 @@ async function handle(body) {
     return {
       storage: USE_UPSTASH ? "upstash" : "memory",
       aiConfigured: Boolean(process.env.GROQ_API_KEY),
+      geminiModel: (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim(),
     };
   }
 
@@ -582,20 +760,28 @@ async function handle(body) {
 
   if (action === "saveAccountKey") {
     const { sub } = await requireSession(body);
-    const key = typeof body.groqKey === "string" ? body.groqKey.trim() : "";
-    if (!/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key))
+    const provider = body.provider === "gemini" ? "gemini" : "groq";
+    const key = String(body.key || (provider === "gemini" ? body.geminiKey : body.groqKey) || "").trim();
+    if (provider === "groq" && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key))
       throw { status: 400, message: "Kuncinya tidak valid. Tempel kunci Groq yang awalnya gsk_ ya." };
+    if (provider === "gemini" && !/^[A-Za-z0-9_-]{20,200}$/.test(key))
+      throw { status: 400, message: "Kunci Gemini tidak valid. Tempel kunci dari aistudio.google.com/apikey ya." };
     if (!appSecret())
       throw { status: 503, message: "Kunci belum bisa disimpan ke akun: APP_SECRET belum diatur pemilik aplikasi. Kuncimu tetap tersimpan lokal di perangkat ini." };
-    await storeSet(userKeyKey(sub), encryptSecret(key));
-    return { saved: true, hasAccountKey: true, accountKeyAvailable: true };
+    const keys = await readAccountKeys(sub); // sekalian migrasi format lama
+    keys[provider] = encryptSecret(key);
+    await storeSet(userKeyKey(sub), keys);
+    return Object.assign({ saved: true, provider }, await accountKeyInfo(sub));
   }
 
   if (action === "deleteAccountKey") {
     const { sub } = await requireSession(body);
-    await storeDel(userKeyKey(sub));
-    return { deleted: true, hasAccountKey: false,
-             accountKeyAvailable: Boolean(appSecret()) };
+    const provider = body.provider === "gemini" ? "gemini" : "groq";
+    const keys = await readAccountKeys(sub);
+    delete keys[provider];
+    if (Object.keys(keys).length) await storeSet(userKeyKey(sub), keys);
+    else await storeDel(userKeyKey(sub));
+    return Object.assign({ deleted: true, provider }, await accountKeyInfo(sub));
   }
 
   if (action === "syncGet") {
@@ -624,13 +810,11 @@ async function handle(body) {
     const histText = history
       .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") + clean(h.text, 1500))
       .join("\n");
-    const system =
-      "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
-      ", pelajaran " + subject + ". Jawab jelas, ramah, tidak bertele-tele. " + MODE_PROMPT[mode] + PLAIN;
+    const system = tutorSystem(subject, level, mode) + PLAIN;
     const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
-    const reply = cleanReply(await askGroq(system, user, body.groqKey, body.sessionToken));
-    return { reply };
+    const hasil = await askAI(system, user, body);
+    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
   }
 
   if (action === "fotoSoal") {
@@ -642,12 +826,13 @@ async function handle(body) {
       ", pelajaran " + subject + ". Baca soal pada gambar, tulis ulang bunyi soalnya secara singkat, " +
       "lalu jawab langkah demi langkah dengan penjelasan alasannya sampai jawaban akhir. " +
       "Kalau gambar buram atau soalnya tidak terbaca, katakan terus terang bagian mana yang tidak terbaca " +
-      "dan minta foto yang lebih jelas, jangan mengarang soal." + PLAIN;
+      "dan minta foto yang lebih jelas, jangan mengarang soal. " +
+      (LEVEL_PROMPT[level] || "") + PLAIN;
     const user = note
       ? "Ini foto soalku. Catatan tambahan: " + note
       : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
-    const reply = cleanReply(await askGroqVision(system, user, body.image, body.groqKey, body.sessionToken));
-    return { reply };
+    const hasil = await askAIVision(system, user, body.image, body);
+    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
   }
 
   if (action === "buatFlashcard") {
@@ -661,8 +846,9 @@ async function handle(body) {
       ", pelajaran " + subject + ". Sisi depan berisi pertanyaan/istilah singkat, sisi belakang jawaban ringkas. " +
       "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
       '[{"depan":"pertanyaan","belakang":"jawaban"}]';
-    const reply = await askGroq(system,
-      "Buat " + count + " flashcard dari materi/topik ini:\n" + topic, body.groqKey, body.sessionToken);
+    const hasil = await askAI(system,
+      "Buat " + count + " flashcard dari materi/topik ini:\n" + topic, body);
+    const reply = hasil.text;
     const match = reply.match(/\[[\s\S]*\]/);
     if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." };
     let cards;
@@ -673,7 +859,7 @@ async function handle(body) {
       .filter((c) => c.depan && c.belakang)
       .slice(0, 20);
     if (!cards.length) throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." };
-    return { cards };
+    return { cards, provider: hasil.provider, note: hasil.note };
   }
 
   if (action === "createRoom") {
@@ -781,8 +967,11 @@ async function handle(body) {
       const system =
         "Kamu Tutor AI di grup diskusi belajar berbahasa Indonesia. Pelajaran grup: " + room.subject +
         ". Materi/tugas yang dibahas: " + (room.task || "-") +
-        ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup." + PLAIN;
-      const reply = cleanReply(await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body.groqKey, body.sessionToken));
+        ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup. " +
+        "Bimbing langkah demi langkah, jangan langsung kasih jawaban akhir untuk soal PR; cek pemahaman anggota dengan satu pertanyaan singkat bila cocok. " +
+        "Kalau ada yang belum paham, jelaskan ulang dengan contoh yang berbeda." + PLAIN;
+      const hasil = await askAI(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body);
+      const reply = cleanReply(hasil.text) + hasil.note;
       tutorMsg = await appendMessage(code, {
         type: "tutor", senderId: "tutor", senderName: "Tutor AI", text: reply,
       });
@@ -867,6 +1056,7 @@ async function handle(body) {
     const source = body.source === "ai" ? "ai" : "custom";
     const timerSec = Math.min(60, Math.max(3, Number(body.timerSec) || 20));
     let questions;
+    let aiNote = "";
     let topic = clean(body.topic, 200) || room.task || room.subject;
     if (source === "custom") {
       questions = sanitizeQuestions(body.questions);
@@ -880,9 +1070,11 @@ async function handle(body) {
         ". Buat soal yang mengikuti pelajaran dan materi itu serta obrolan grup. " +
         "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
         '[{"text":"soal","options":["A","B","C","D"],"correct":0,"explanation":"pembahasan singkat"}]';
-      const reply = await askGroq(system,
+      const hasil = await askAI(system,
         "Buat " + count + " soal pilihan ganda tentang: " + topic +
-        "\nObrolan grup terakhir:\n" + context, body.groqKey, body.sessionToken);
+        "\nObrolan grup terakhir:\n" + context, body);
+      const reply = hasil.text;
+      aiNote = hasil.note;
       const match = reply.match(/\[[\s\S]*\]/);
       if (!match) throw { status: 502, message: "Tutor AI tidak mengembalikan soal yang valid. Coba lagi." };
       questions = sanitizeQuestions(JSON.parse(match[0]));
@@ -909,7 +1101,7 @@ async function handle(body) {
         " " + room.subject + " (" + questions.length + " soal" +
         (source === "custom" ? ", soal custom" : ", soal Tutor AI") + "). Buka tab Kuis buat ikut.",
     });
-    return { quizId: quiz.id };
+    return { quizId: quiz.id, note: aiNote };
   }
 
   if (action === "startQuiz") {
