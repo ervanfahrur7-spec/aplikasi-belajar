@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Unduh Xuexi 学</title>
+<meta name="description" content="Unduh aplikasi Android Xuexi 学, aplikasi belajar Mandarin HSK 1–6.">
+<meta name="theme-color" content="#0d9488">
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100dvh; display:flex; align-items:center; justify-content:center;
+    padding:20px 16px calc(20px + env(safe-area-inset-bottom));
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#0f2a2e;
+    background:linear-gradient(160deg,#ccfbf1 0%,#e0f2fe 55%,#ecfdf5 100%); }
+  .kartu { width:min(440px,100%); text-align:center; padding:30px 24px 26px; border-radius:28px;
+    background:rgba(255,255,255,.72); border:1px solid rgba(255,255,255,.9);
+    box-shadow:0 18px 44px rgba(12,74,80,.18), inset 0 1px 0 rgba(255,255,255,.95);
+    backdrop-filter:blur(16px) saturate(1.4); -webkit-backdrop-filter:blur(16px) saturate(1.4); }
+  .logo-wrap { position:relative; width:96px; height:96px; margin:0 auto 14px; border-radius:26px; overflow:hidden;
+    display:flex; align-items:center; justify-content:center; font-size:52px; font-weight:800; color:#fff;
+    background:linear-gradient(150deg,#0d9488,#0891b2); box-shadow:0 12px 26px rgba(13,148,136,.35); }
+  .logo-wrap img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  h1 { margin:0; font-size:30px; }
+  .slogan { margin:6px 0 0; color:#3f5f63; font-size:15px; }
+  .versi { margin:14px 0 0; display:inline-block; padding:5px 12px; border-radius:999px;
+    background:rgba(13,148,136,.12); color:#0f766e; font-size:13px; font-weight:700; }
+  .unduh { display:block; margin:22px 0 0; padding:16px; border-radius:999px; text-decoration:none;
+    font-size:17px; font-weight:800; color:#fff;
+    background:linear-gradient(135deg,#0d9488,#0891b2); box-shadow:0 12px 26px rgba(13,148,136,.35); }
+  .unduh:active { transform:scale(.98); }
+  .web { display:block; margin:12px 0 0; padding:14px; border-radius:999px; text-decoration:none;
+    font-size:15px; font-weight:700; color:#0f766e; background:rgba(255,255,255,.75);
+    border:1px solid rgba(13,148,136,.35); }
+  .cara { margin:24px 0 0; text-align:left; }
+  .cara h2 { margin:0 0 8px; font-size:16px; }
+  .cara ol { margin:0; padding-left:22px; color:#33565a; font-size:14px; line-height:1.65; }
+  .bahasa { margin:0 0 18px; display:flex; gap:6px; justify-content:center; }
+  .bahasa button { border:1px solid rgba(13,148,136,.35); background:rgba(255,255,255,.7);
+    color:#0f766e; border-radius:999px; padding:7px 14px; font-size:13px; font-weight:700; cursor:pointer; }
+  .bahasa button.aktif { background:linear-gradient(135deg,#0d9488,#0891b2); color:#fff; border-color:transparent; }
+  @media (prefers-reduced-motion:reduce) { .unduh:active { transform:none; } }
+</style>
+</head>
+<body>
+<main class="kartu">
+  <div class="bahasa" role="group" aria-label="Bahasa / Language / 语言">
+    <button type="button" data-bahasa="id" onclick="setBahasaUnduh('id')">Indonesia</button>
+    <button type="button" data-bahasa="en" onclick="setBahasaUnduh('en')">English</button>
+    <button type="button" data-bahasa="zh" onclick="setBahasaUnduh('zh')">中文</button>
+  </div>
+  <div class="logo-wrap"><img src="/icons/logo-xuexi.png" alt="" onerror="this.remove()">学</div>
+  <h1>Xuexi 学</h1>
+  <p class="slogan" id="slogan">Belajar Mandarin HSK 1–6</p>
+  <div class="versi" id="versi">Versi 1.7 · sekitar 83 KB · Android</div>
+  <a class="unduh" id="btnUnduh" href="/Xuexi.apk" download>Unduh APK</a>
+  <a class="web" id="btnWeb" href="./">Buka versi web</a>
+  <section class="cara">
+    <h2 id="caraJudul">Cara install</h2>
+    <ol id="caraList">
+      <li>Tap tombol Unduh APK di atas.</li>
+      <li>Buka file Xuexi.apk yang terunduh.</li>
+      <li>Izinkan install dari sumber ini bila diminta.</li>
+      <li>Tap Install, lalu buka Xuexi 学. Internet tetap dibutuhkan saat dipakai.</li>
+    </ol>
+  </section>
+</main>
+<script>
+var TEKS_UNDUH = {
+  id: { judul: "Unduh Xuexi 学", slogan: "Belajar Mandarin HSK 1–6",
+    versi: "Versi 1.7 · sekitar 83 KB · Android", unduh: "Unduh APK", web: "Buka versi web",
+    cara: "Cara install",
+    langkah: ["Tap tombol Unduh APK di atas.", "Buka file Xuexi.apk yang terunduh.",
+      "Izinkan install dari sumber ini bila diminta.",
+      "Tap Install, lalu buka Xuexi 学. Internet tetap dibutuhkan saat dipakai."] },
+  en: { judul: "Download Xuexi 学", slogan: "Learn Mandarin HSK 1–6",
+    versi: "Version 1.7 · about 83 KB · Android", unduh: "Download APK", web: "Open the web version",
+    cara: "How to install",
+    langkah: ["Tap the Download APK button above.", "Open the downloaded Xuexi.apk file.",
+      "Allow installing from this source if asked.",
+      "Tap Install, then open Xuexi 学. Internet is still needed while using it."] },
+  zh: { judul: "下载 Xuexi 学", slogan: "学习中文 HSK 1–6",
+    versi: "版本 1.7 · 约 83 KB · Android", unduh: "下载 APK", web: "打开网页版",
+    cara: "安装方法",
+    langkah: ["点击上面的下载 APK 按钮。", "打开下载好的 Xuexi.apk 文件。",
+      "如有提示，允许从此来源安装。",
+      "点击安装，然后打开 Xuexi 学。使用时仍需要网络。"] }
+};
+function setBahasaUnduh(b) {
+  if (!TEKS_UNDUH[b]) b = "id";
+  var t = TEKS_UNDUH[b];
+  document.documentElement.lang = b === "zh" ? "zh-CN" : b;
+  document.title = t.judul;
+  document.getElementById("slogan").textContent = t.slogan;
+  document.getElementById("versi").textContent = t.versi;
+  document.getElementById("btnUnduh").textContent = t.unduh;
+  document.getElementById("btnWeb").textContent = t.web;
+  document.getElementById("caraJudul").textContent = t.cara;
+  document.getElementById("caraList").innerHTML =
+    t.langkah.map(function (x) { var li = document.createElement("li"); li.textContent = x; return li.outerHTML; }).join("");
+  document.querySelectorAll(".bahasa button").forEach(function (btn) {
+    btn.classList.toggle("aktif", btn.getAttribute("data-bahasa") === b);
+  });
+  try { localStorage.setItem("ab_bahasa_unduh", b); } catch (e) {}
+}
+(function () {
+  var b = "id";
+  try {
+    b = localStorage.getItem("ab_bahasa_unduh") || "";
+    if (!TEKS_UNDUH[b]) {
+      var p = JSON.parse(localStorage.getItem("ab_pengaturan") || "{}");
+      b = TEKS_UNDUH[p.bahasa] ? p.bahasa : "id";
+    }
+  } catch (e) {}
+  setBahasaUnduh(b);
+})();
+</script>
+</body>
+</html>
