@@ -3251,7 +3251,7 @@ function renderAkun() {
 let gisTerinisialisasiUntuk = null;
 function pasangTombolGoogle() {
   // Tombol manual selalu terlihat dan bisa dipencet; iframe GIS tidak
-  // dirender sama sekali, login dibuka lewat google.accounts.id.prompt().
+  // dirender sama sekali, login dibuka lewat popup OAuth token client.
   const manual = $("btnGoogleManual");
   if (manual) {
     manual.classList.remove("hidden");
@@ -3259,17 +3259,8 @@ function pasangTombolGoogle() {
     manual.style.display = "block";
     manual.style.pointerEvents = "auto";
   }
-  if (!(googleClientId && gisSiap && window.google && google.accounts && google.accounts.id))
-    return false;
-  if (gisTerinisialisasiUntuk !== googleClientId) {
-    google.accounts.id.initialize({
-      client_id: googleClientId,
-      callback: terimaLoginGoogle,
-      auto_select: false,
-    });
-    gisTerinisialisasiUntuk = googleClientId;
-  }
-  return true;
+  return Boolean(googleClientId && gisSiap && window.google &&
+    google.accounts && google.accounts.oauth2);
 }
 async function masukGoogle() {
   statusAkun("Membuka login Google...");
@@ -3293,12 +3284,40 @@ async function masukGoogle() {
     statusAkun("Login Google tidak bisa dibuka di sini. Kalau kamu pakai aplikasi APK, buka versi web-nya di browser buat masuk, lalu datamu tersinkron. Tanpa masuk aplikasi tetap bisa dipakai.");
     return;
   }
-  google.accounts.id.prompt((n) => {
-    if (n.isNotDisplayed() || n.isSkippedMoment())
-      statusAkun("Google menahan jendela login sesaat. Tunggu sebentar lalu tap tombol Masuk dengan Google lagi, atau buka versi web di browser.");
-    else if (n.isDismissedMoment())
-      statusAkun("Login Google dibatalkan.");
+  const client = google.accounts.oauth2.initTokenClient({
+    client_id: googleClientId,
+    scope: "openid email profile",
+    callback: async (resp) => {
+      if (!resp || !resp.access_token) {
+        statusAkun("Login Google dibatalkan. Tap tombol Masuk dengan Google buat coba lagi.");
+        return;
+      }
+      statusAkun("Memverifikasi login Google...");
+      try {
+        const r = await api("loginGoogleToken", { accessToken: resp.access_token });
+        akun = { token: r.sessionToken, user: r.user };
+        tandaiKunciAkun(r);
+        store.set("ab_session", akun);
+        renderAkun();
+        togglePanelAkun(false);
+        await sinkronSekarang();
+        await unggahKunciLokalKeAkun();
+        renderOwnKey();
+      } catch (e) {
+        statusAkun(e.message || "Login Google gagal. Coba lagi ya.");
+      }
+    },
+    error_callback: (err) => {
+      const tipe = err && err.type;
+      if (tipe === "popup_closed")
+        statusAkun("Jendela login Google ditutup sebelum selesai. Tap tombol Masuk dengan Google buat coba lagi.");
+      else if (tipe === "popup_failed_to_open")
+        statusAkun("Jendela login Google tidak bisa dibuka (mungkin diblokir browser). Izinkan popup untuk situs ini lalu coba lagi, atau buka versi web di browser.");
+      else
+        statusAkun("Login Google gagal dibuka. Coba lagi ya, atau buka versi web di browser.");
+    },
   });
+  client.requestAccessToken({ prompt: "select_account" });
 }
 window.gisDimuat = function () { gisSiap = true; pasangTombolGoogle(); };
 window.gisGagal = function () { gisSiap = false; pasangTombolGoogle(); };
