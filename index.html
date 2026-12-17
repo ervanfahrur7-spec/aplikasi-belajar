@@ -527,7 +527,13 @@
   }
 
   /* ===== Akun di header + panel akun ===== */
-  .btn-akun-header { display:inline-flex; align-items:center; gap:6px; font-weight:700; }
+  .btn-akun-header { display:inline-flex; align-items:center; gap:6px; font-weight:700;
+    position:relative; z-index:2; pointer-events:auto; cursor:pointer; touch-action:manipulation; }
+  /* Tombol login Google manual: iframe GIS tidak dipakai sama sekali. */
+  #btnGoogle { display:none !important; pointer-events:none !important; }
+  .akun-panel .btn-google-manual { display:block; width:100%; min-height:50px;
+    padding:14px 16px; position:relative; z-index:2; cursor:pointer;
+    touch-action:manipulation; font-size:16px; font-weight:700; }
   .btn-akun-header .akun-foto-kecil { width:22px; height:22px; border-radius:50%; object-fit:cover; flex:none;
     border:1.5px solid rgba(255,255,255,.8); }
   .btn-akun-header .akun-inisial-kecil { display:inline-flex; align-items:center; justify-content:center;
@@ -3194,13 +3200,7 @@ function togglePanelAkun(buka) {
   panel.style.visibility = buka ? "visible" : "hidden";
   scrim.style.opacity = buka ? "1" : "0";
   scrim.style.pointerEvents = buka ? "auto" : "none";
-  if (buka) { try { renderAkun(); } catch (e) {} }
-  if (buka) {
-    // Render tombol Google setelah sheet terlihat, ulangi sekali setelah
-    // animasi naik selesai supaya iframe GIS tidak berukuran nol.
-    requestAnimationFrame(() => pasangTombolGoogle());
-    setTimeout(() => pasangTombolGoogle(), 380);
-  }
+  if (buka) { try { renderAkun(); pasangTombolGoogle(); } catch (e) {} }
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") togglePanelAkun(false); });
 function renderTombolAkunHeader() {
@@ -3243,47 +3243,61 @@ function renderAkun() {
     box.innerHTML =
       '<div class="akun-teks"><strong>Akun</strong>' +
       '<div class="muted" id="akunStatus">Masuk biar data belajar dan kunci AI kamu nyambung di semua perangkat. Tanpa masuk juga tetap bisa dipakai.</div></div>' +
-      '<div id="btnGoogle"></div>' +
-      '<button id="btnGoogleManual" class="primary" onclick="masukGoogle()">Masuk dengan Google</button>';
+      '<button type="button" id="btnGoogleManual" class="primary btn-google-manual" onclick="masukGoogle()">Masuk dengan Google</button>';
     pasangTombolGoogle();
   }
   renderOwnKey();
 }
+let gisTerinisialisasiUntuk = null;
 function pasangTombolGoogle() {
+  // Tombol manual selalu terlihat dan bisa dipencet; iframe GIS tidak
+  // dirender sama sekali, login dibuka lewat google.accounts.id.prompt().
   const manual = $("btnGoogleManual");
-  if (!manual) return;
-  if (googleClientId && gisSiap && window.google && google.accounts && google.accounts.id) {
+  if (manual) {
+    manual.classList.remove("hidden");
+    manual.disabled = false;
+    manual.style.display = "block";
+    manual.style.pointerEvents = "auto";
+  }
+  if (!(googleClientId && gisSiap && window.google && google.accounts && google.accounts.id))
+    return false;
+  if (gisTerinisialisasiUntuk !== googleClientId) {
     google.accounts.id.initialize({
       client_id: googleClientId,
       callback: terimaLoginGoogle,
       auto_select: false,
     });
-    const wadah = $("btnGoogle");
-    if (wadah) wadah.innerHTML = "";
-    google.accounts.id.renderButton(wadah,
-      { theme: "outline", size: "large", shape: "pill", text: "signin_with", locale: "id", width: 280 });
-    manual.classList.add("hidden");
-    // Kalau iframe GIS gagal tampil (tinggi nol), tombol manual tetap terlihat.
-    setTimeout(() => {
-      if (wadah && wadah.offsetHeight < 10) manual.classList.remove("hidden");
-    }, 600);
-  } else {
-    manual.classList.remove("hidden");
+    gisTerinisialisasiUntuk = googleClientId;
   }
+  return true;
 }
-function masukGoogle() {
+async function masukGoogle() {
+  statusAkun("Membuka login Google...");
+  if (!googleClientId) {
+    try {
+      const cfg = await api("authConfig");
+      googleClientId = cfg.googleClientId || null;
+    } catch (e) {}
+  }
   if (!googleClientId) {
     statusAkun("Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login.");
     return;
   }
-  if (!gisSiap || !window.google || !google.accounts || !google.accounts.id) {
+  // Tunggu GIS siap maks ~5 detik.
+  let siap = pasangTombolGoogle();
+  for (let i = 0; !siap && i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    siap = pasangTombolGoogle();
+  }
+  if (!siap) {
     statusAkun("Login Google tidak bisa dibuka di sini. Kalau kamu pakai aplikasi APK, buka versi web-nya di browser buat masuk, lalu datamu tersinkron. Tanpa masuk aplikasi tetap bisa dipakai.");
     return;
   }
-  pasangTombolGoogle();
   google.accounts.id.prompt((n) => {
     if (n.isNotDisplayed() || n.isSkippedMoment())
-      statusAkun("Jendela login Google tidak muncul. Coba tap tombol Masuk dengan Google lagi, atau buka versi web di browser.");
+      statusAkun("Google menahan jendela login sesaat. Tunggu sebentar lalu tap tombol Masuk dengan Google lagi, atau buka versi web di browser.");
+    else if (n.isDismissedMoment())
+      statusAkun("Login Google dibatalkan.");
   });
 }
 window.gisDimuat = function () { gisSiap = true; pasangTombolGoogle(); };
