@@ -113,6 +113,50 @@
   .fc-side .fc-label { font-size:12px; color:#666; margin-bottom:8px; }
   .fc-back { transform:rotateY(180deg); background:#f0fdf4; }
   body.warna .fc-back { background:#ccfbf1; }
+
+  /* ===== Flashcard animasi ===== */
+  .fc-stage { position:relative; margin:16px 4px 10px; }
+  .fc-behind { position:absolute; inset:0; border-radius:24px; border:1px solid var(--tepi);
+    background:linear-gradient(135deg,rgba(204,251,241,.75),rgba(207,250,254,.65));
+    box-shadow:0 3px 10px rgba(13,84,94,.08); pointer-events:none; }
+  .fc-behind.b1 { transform:translateY(10px) scale(.96) rotate(-1.2deg); opacity:.75; }
+  .fc-behind.b2 { transform:translateY(19px) scale(.92) rotate(1.4deg); opacity:.45; }
+  .fc-drag { position:relative; z-index:2; touch-action:pan-y; will-change:transform; }
+  .fc-drag.lepas { transition:transform .38s cubic-bezier(.2,1.4,.36,1); }
+  .fc-drag.keluar { transition:transform .26s ease-in, opacity .26s ease-in; opacity:0; }
+  .fc-wrap { perspective:1100px; margin:0; }
+  .fc-card { height:230px; transition:transform .62s cubic-bezier(.34,1.45,.4,1); }
+  .fc-card .fc-side { transition:box-shadow .62s ease; box-shadow:0 10px 26px rgba(13,84,94,.16), inset 0 1px 0 rgba(255,255,255,.85); }
+  .fc-card.balik .fc-side { box-shadow:0 16px 34px rgba(13,148,136,.24), inset 0 1px 0 rgba(255,255,255,.9); }
+  .fc-masuk-kanan { animation:fcMasukKanan .38s cubic-bezier(.2,1.25,.36,1); }
+  .fc-masuk-kiri { animation:fcMasukKiri .38s cubic-bezier(.2,1.25,.36,1); }
+  .fc-masuk-awal { animation:fcMasukAwal .55s cubic-bezier(.2,1.3,.36,1); }
+  @keyframes fcMasukKanan { from { opacity:0; transform:translateX(56px) rotate(3deg) scale(.96); } to { opacity:1; transform:none; } }
+  @keyframes fcMasukKiri { from { opacity:0; transform:translateX(-56px) rotate(-3deg) scale(.96); } to { opacity:1; transform:none; } }
+  @keyframes fcMasukAwal { from { opacity:0; transform:translateY(26px) scale(.94); } to { opacity:1; transform:none; } }
+  .fc-indikator { position:absolute; top:16px; z-index:3; padding:5px 12px; border-radius:999px;
+    font-size:13px; font-weight:700; opacity:0; pointer-events:none; transition:opacity .15s ease; }
+  .fc-indikator.hafal { right:16px; color:#065f46; background:rgba(167,243,208,.92); border:1.5px solid #10b981; transform:rotate(6deg); }
+  .fc-indikator.belum { left:16px; color:#9a3412; background:rgba(254,215,170,.92); border:1.5px solid #f97316; transform:rotate(-6deg); }
+  .fc-status { position:absolute; bottom:14px; right:16px; font-size:12px; font-weight:700;
+    padding:3px 10px; border-radius:999px; background:rgba(255,255,255,.75); color:#4b6367; }
+  .fc-status.ok { color:#065f46; background:rgba(167,243,208,.85); }
+  .fc-hint { text-align:center; font-size:12.5px; color:var(--teks2); margin:22px 0 4px; }
+  .fc-progress { height:12px; }
+  .fc-progress > div { background:linear-gradient(90deg,#14b8a6,#06b6d4,#34d399); transition:width .55s cubic-bezier(.2,1.2,.36,1); }
+  .fc-tombol button { transition:transform .12s ease; }
+  .fc-tombol button:active { transform:scale(.93); }
+  .fc-raya { text-align:center; padding:14px 10px 4px; animation:fcMasukAwal .5s cubic-bezier(.2,1.3,.36,1); }
+  .fc-raya .besar { font-size:21px; font-weight:800; color:#0f766e; }
+  .fc-confetti { position:fixed; inset:0; pointer-events:none; z-index:60; overflow:hidden; }
+  .fc-confetti i { position:absolute; top:-14px; width:9px; height:14px; border-radius:3px;
+    animation:fcJatuh linear forwards; }
+  @keyframes fcJatuh { to { transform:translateY(108vh) rotate(680deg); opacity:.15; } }
+  @media (prefers-reduced-motion: reduce) {
+    .fc-drag.lepas, .fc-drag.keluar, .fc-card { transition:none !important; }
+    .fc-masuk-kanan, .fc-masuk-kiri, .fc-masuk-awal, .fc-raya { animation:none !important; }
+    .fc-confetti { display:none !important; }
+  }
   .pomo-waktu { font-size:52px; font-weight:bold; text-align:center; margin:8px 0; font-variant-numeric:tabular-nums; }
   .pomo-fase { text-align:center; font-size:16px; }
   #fotoPreview img { max-width:180px; border-radius:8px; display:block; margin:8px 0; }
@@ -2016,6 +2060,27 @@ function resizeImage(file, maxPx) {
 // ---------- flashcard hafalan ----------
 let fcDraft = [];
 let fcStudy = null; // { setId, index, flipped }
+let fcAnim = "awal"; // arah animasi masuk kartu: awal | kanan | kiri
+let fcBusy = false;
+let fcRaya = false; // perayaan semua hafal
+const fcReduced = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function fcConfetti() {
+  if (fcReduced()) return;
+  const warna = ["#14b8a6", "#06b6d4", "#34d399", "#67e8f9", "#6ee7b7", "#fbbf24"];
+  const wrap = document.createElement("div");
+  wrap.className = "fc-confetti";
+  for (let i = 0; i < 42; i++) {
+    const el = document.createElement("i");
+    el.style.left = Math.random() * 100 + "vw";
+    el.style.background = warna[i % warna.length];
+    el.style.animationDuration = (1.6 + Math.random() * 1.4) + "s";
+    el.style.animationDelay = (Math.random() * .35) + "s";
+    if (i % 3 === 0) el.style.borderRadius = "50%";
+    wrap.appendChild(el);
+  }
+  document.body.appendChild(wrap);
+  setTimeout(() => wrap.remove(), 3600);
+}
 function fcSets() { return store.get("ab_flashcards", []); }
 function fcSaveSets(sets) { store.set("ab_flashcards", sets); }
 function fcAddDraft() {
@@ -2073,25 +2138,93 @@ function fcDeleteSet(id) {
   if (fcStudy && fcStudy.setId === id) fcStudy = null;
   renderFlashcards();
 }
-function fcStartStudy(id) { fcStudy = { setId: id, index: 0, flipped: false }; renderFlashcards(); window.scrollTo(0, 0); }
-function fcFlip() { if (fcStudy) { fcStudy.flipped = !fcStudy.flipped; renderFlashcards(); } }
+function fcStartStudy(id) { fcStudy = { setId: id, index: 0, flipped: false }; fcAnim = "awal"; fcRaya = false; renderFlashcards(); window.scrollTo(0, 0); }
+function fcFlip() {
+  if (!fcStudy || fcBusy) return;
+  fcStudy.flipped = !fcStudy.flipped;
+  const el = document.querySelector(".fc-card");
+  if (el) el.classList.toggle("balik", fcStudy.flipped);
+}
 function fcMark(known) {
+  if (!fcStudy || fcBusy) return;
   const sets = fcSets();
   const set = sets.find((x) => x.id === fcStudy.setId);
   if (!set) return;
   set.known[fcStudy.index] = known;
   fcSaveSets(sets);
-  if (fcStudy.index + 1 < set.cards.length) { fcStudy.index++; fcStudy.flipped = false; }
-  else { fcStudy.flipped = false; alert("Kartu terakhir selesai. Hafal " +
-    set.known.filter(Boolean).length + " dari " + set.cards.length + " kartu."); }
-  renderFlashcards();
+  const terakhir = fcStudy.index + 1 >= set.cards.length;
+  const semuaHafal = set.known.every(Boolean);
+  const lanjut = () => {
+    fcBusy = false;
+    if (!terakhir) { fcStudy.index++; fcAnim = "kanan"; }
+    fcStudy.flipped = false;
+    fcRaya = semuaHafal;
+    renderFlashcards();
+    if (semuaHafal) fcConfetti();
+    else if (terakhir) alert("Kartu terakhir selesai. Hafal " +
+      set.known.filter(Boolean).length + " dari " + set.cards.length + " kartu.");
+  };
+  const drag = document.querySelector(".fc-drag");
+  if (drag && !fcReduced()) {
+    fcBusy = true;
+    drag.classList.remove("lepas");
+    drag.classList.add("keluar");
+    drag.style.transform = "translateX(" + (known ? 120 : -120) + "%) rotate(" + (known ? 14 : -14) + "deg)";
+    setTimeout(lanjut, 260);
+  } else lanjut();
 }
 function fcNav(delta) {
+  if (!fcStudy || fcBusy) return;
   const set = fcSets().find((x) => x.id === fcStudy.setId);
   if (!set) return;
-  fcStudy.index = Math.min(set.cards.length - 1, Math.max(0, fcStudy.index + delta));
+  const tujuan = Math.min(set.cards.length - 1, Math.max(0, fcStudy.index + delta));
+  if (tujuan === fcStudy.index) return;
+  fcStudy.index = tujuan;
   fcStudy.flipped = false;
+  fcAnim = delta > 0 ? "kanan" : "kiri";
+  fcRaya = false;
   renderFlashcards();
+}
+// Swipe kartu: kanan = sudah hafal, kiri = belum. Tap tetap membalik.
+function fcBindSwipe() {
+  const drag = document.querySelector(".fc-drag");
+  if (!drag) return;
+  let x0 = null, y0 = null, dx = 0, geser = false;
+  const indHafal = drag.querySelector(".fc-indikator.hafal");
+  const indBelum = drag.querySelector(".fc-indikator.belum");
+  drag.addEventListener("pointerdown", (e) => {
+    if (fcBusy) return;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; geser = false;
+    drag.classList.remove("lepas");
+  });
+  drag.addEventListener("pointermove", (e) => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    const dy = e.clientY - y0;
+    if (!geser && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+      geser = true;
+      try { drag.setPointerCapture(e.pointerId); } catch {}
+    }
+    if (!geser) return;
+    drag.style.transform = "translateX(" + dx + "px) rotate(" + dx / 16 + "deg)";
+    const kuat = Math.min(1, Math.abs(dx) / 90);
+    if (indHafal) indHafal.style.opacity = dx > 0 ? kuat : 0;
+    if (indBelum) indBelum.style.opacity = dx < 0 ? kuat : 0;
+  });
+  const selesai = () => {
+    if (x0 === null) return;
+    const ambang = 90;
+    const wasGeser = geser, finalDx = dx;
+    x0 = null; geser = false;
+    if (indHafal) indHafal.style.opacity = 0;
+    if (indBelum) indBelum.style.opacity = 0;
+    if (wasGeser && Math.abs(finalDx) >= ambang) { fcMark(finalDx > 0); return; }
+    drag.classList.add("lepas");
+    drag.style.transform = "";
+    if (!wasGeser) fcFlip();
+  };
+  drag.addEventListener("pointerup", selesai);
+  drag.addEventListener("pointercancel", selesai);
 }
 function renderFlashcards() {
   const sets = fcSets();
@@ -2101,20 +2234,33 @@ function renderFlashcards() {
   if (set) {
     const card = set.cards[fcStudy.index];
     const hafal = set.known.filter(Boolean).length;
+    const sisa = set.cards.length - fcStudy.index - 1;
+    const status = set.known[fcStudy.index];
     study.innerHTML =
       '<div class="card"><strong>' + esc(set.name) + '</strong>' +
       '<div class="muted">Kartu ' + (fcStudy.index + 1) + " dari " + set.cards.length +
       " - sudah hafal " + hafal + " kartu</div>" +
-      '<div class="progress"><div style="width:' + Math.round(hafal / set.cards.length * 100) + '%"></div></div>' +
-      '<div class="fc-wrap"><div class="fc-card' + (fcStudy.flipped ? " balik" : "") + '" onclick="fcFlip()">' +
-      '<div class="fc-side"><span class="fc-label">DEPAN - tap buat lihat jawaban</span>' + esc(card.depan) + "</div>" +
-      '<div class="fc-side fc-back"><span class="fc-label">BELAKANG</span>' + esc(card.belakang) + "</div>" +
-      "</div></div>" +
-      '<p class="row"><button onclick="fcNav(-1)">Sebelumnya</button>' +
+      '<div class="progress fc-progress"><div style="width:' + Math.round(hafal / set.cards.length * 100) + '%"></div></div>' +
+      (fcRaya ? '<div class="fc-raya"><div class="besar">Semua kartu hafal!</div>' +
+        '<div class="muted">Mantap, set ini sudah kamu kuasai semua.</div></div>' : "") +
+      '<div class="fc-stage">' +
+      (sisa > 1 ? '<div class="fc-behind b2"></div>' : "") +
+      (sisa > 0 ? '<div class="fc-behind b1"></div>' : "") +
+      '<div class="fc-drag fc-masuk-' + fcAnim + '">' +
+      '<span class="fc-indikator hafal">HAFAL</span><span class="fc-indikator belum">BELUM</span>' +
+      '<div class="fc-wrap"><div class="fc-card' + (fcStudy.flipped ? " balik" : "") + '">' +
+      '<div class="fc-side"><span class="fc-label">DEPAN - tap buat lihat jawaban</span>' + esc(card.depan) +
+      '<span class="fc-status' + (status ? " ok" : "") + '">' + (status ? "✓ Hafal" : "Belum hafal") + "</span></div>" +
+      '<div class="fc-side fc-back"><span class="fc-label">BELAKANG</span>' + esc(card.belakang) +
+      '<span class="fc-status' + (status ? " ok" : "") + '">' + (status ? "✓ Hafal" : "Belum hafal") + "</span></div>" +
+      "</div></div></div></div>" +
+      '<div class="fc-hint">Tap kartu buat membalik · geser kanan kalau hafal, kiri kalau belum</div>' +
+      '<p class="row fc-tombol"><button onclick="fcNav(-1)">Sebelumnya</button>' +
       '<button onclick="fcMark(false)">Belum hafal</button>' +
       '<button class="primary" onclick="fcMark(true)">Sudah hafal</button>' +
       '<button onclick="fcNav(1)">Berikutnya</button></p>' +
-      '<button onclick="fcStudy=null;renderFlashcards()">Tutup mode belajar</button></div>';
+      '<button onclick="fcStudy=null;fcRaya=false;renderFlashcards()">Tutup mode belajar</button></div>';
+    fcBindSwipe();
   } else study.innerHTML = "";
   // draft kartu manual
   $("fcDraftList").innerHTML = fcDraft.length
