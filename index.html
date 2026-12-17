@@ -3272,7 +3272,7 @@ function pasangTombolGoogle() { return siapkanLoginGoogle(); }
 function masukGoogle() {
   statusAkun("Membuka login Google...");
   try {
-    const clientId = googleClientId ||
+    const clientId =
       "1003002249666-qje2i23ii2s3hvgmksbfvst63jg2hr14.apps.googleusercontent.com";
     const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
     try { sessionStorage.setItem("ab_google_state", state); } catch (e) {}
