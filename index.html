@@ -771,12 +771,23 @@
   .pengaturan { width:100%; margin-top:14px; padding-top:12px; border-top:1px solid var(--garis); text-align:left; }
   .pengaturan h3 { margin:0 0 4px; font-size:16px; }
   .pengaturan h4 { margin:14px 0 6px; font-size:14px; }
-  .set-baris { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid rgba(13,84,94,.08); }
-  .set-baris .set-teks { flex:1; min-width:0; }
-  .set-baris .set-teks strong { display:block; font-size:14px; }
-  .set-baris .set-teks small { color:var(--teks2); font-size:12px; }
+  .set-baris { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:9px 0; border-bottom:1px solid rgba(13,84,94,.08); }
+  .set-baris .set-teks { flex:1 1 180px; min-width:0; }
+  .set-baris .set-teks strong { display:block; font-size:14px; line-height:1.35; }
+  .set-baris .set-teks small { display:block; margin-top:2px; color:var(--teks2); font-size:12px; line-height:1.4; }
+  /* Baris pilihan banyak: label+deskripsi full width di atas, tombol di bawahnya.
+     Tanpa ini tombol menekan teks jadi kolom sempit pecah per kata di HP. */
+  .set-baris-tumpuk { flex-direction:column; align-items:stretch; gap:8px; }
+  .set-baris-tumpuk .set-teks { flex:none; width:100%; }
+  .set-baris-tumpuk .swatch-aksen { width:100%; justify-content:flex-start; }
   .seg-bahasa { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
   .seg-bahasa button { border-radius:999px; padding:7px 12px; font-size:13px; }
+  .seg-2, .seg-3, .seg-4 { display:grid; width:100%; }
+  .seg-2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .seg-3 { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .seg-4 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  @media (min-width:520px) { .seg-4 { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+  .seg-2 button, .seg-3 button, .seg-4 button { width:100%; min-width:0; padding:8px 6px; white-space:nowrap; }
   .seg-bahasa button.aktif { background:linear-gradient(135deg,#0d9488,#0891b2); color:#fff; border-color:transparent; font-weight:700; }
   .saklar { position:relative; width:48px; height:28px; flex:none; }
   .saklar input { opacity:0; width:100%; height:100%; margin:0; cursor:pointer; position:absolute; inset:0; z-index:2; }
@@ -5692,28 +5703,28 @@ function pengaturanHtml() {
   h += '<div class="set-baris"><div class="set-teks"><strong>Catatan</strong>' +
     '<small>Catatan tersimpanmu, cari dan ekspor PDF</small></div>' +
     '<button onclick="bukaCatatan()">Buka</button></div>';
-  h += '<div class="set-baris"><div class="set-teks"><strong>Bahasa / Language / 语言</strong>' +
+  h += '<div class="set-baris set-baris-tumpuk"><div class="set-teks"><strong>Bahasa / Language / 语言</strong>' +
     '<small>Bahasa tampilan dan jawaban Tutor AI</small></div>' +
-    '<div class="seg-bahasa">' +
+    '<div class="seg-bahasa seg-4">' +
     '<button class="' + (d.bahasa === "id" ? "aktif" : "") + '" onclick="setBahasa(\'id\')">Indonesia</button>' +
     '<button class="' + (d.bahasa === "ms" ? "aktif" : "") + '" onclick="setBahasa(\'ms\')">Melayu</button>' +
     '<button class="' + (d.bahasa === "en" ? "aktif" : "") + '" onclick="setBahasa(\'en\')">English</button>' +
     '<button class="' + (d.bahasa === "zh" ? "aktif" : "") + '" onclick="setBahasa(\'zh\')">中文</button>' +
     '</div></div>';
-  h += '<div class="set-baris"><div class="set-teks"><strong>Tampilan</strong>' +
+  h += '<div class="set-baris set-baris-tumpuk"><div class="set-teks"><strong>Tampilan</strong>' +
     '<small>Polos yang tenang, atau Warna yang ceria</small></div>' +
-    '<div class="seg-bahasa">' +
+    '<div class="seg-bahasa seg-2">' +
     '<button class="' + (tampilan !== "warna" ? "aktif" : "") + '" onclick="setTampilan(\'polos\');renderAkun()">Polos</button>' +
     '<button class="' + (tampilan === "warna" ? "aktif" : "") + '" onclick="setTampilan(\'warna\');renderAkun()">Warna</button>' +
     '</div></div>';
-  h += '<div class="set-baris"><div class="set-teks"><strong>Mode gelap</strong>' +
+  h += '<div class="set-baris set-baris-tumpuk"><div class="set-teks"><strong>Mode gelap</strong>' +
     '<small>Terang, gelap, atau ikut pengaturan perangkat</small></div>' +
-    '<div class="seg-bahasa">' +
+    '<div class="seg-bahasa seg-3">' +
     '<button class="' + (d.tema === "terang" ? "aktif" : "") + '" onclick="setTema(\'terang\');renderAkun()">Terang</button>' +
     '<button class="' + (d.tema === "gelap" ? "aktif" : "") + '" onclick="setTema(\'gelap\');renderAkun()">Gelap</button>' +
     '<button class="' + (d.tema === "otomatis" ? "aktif" : "") + '" onclick="setTema(\'otomatis\');renderAkun()">Otomatis</button>' +
     '</div></div>';
-  h += '<div class="set-baris"><div class="set-teks"><strong>Warna tema</strong>' +
+  h += '<div class="set-baris set-baris-tumpuk"><div class="set-teks"><strong>Warna tema</strong>' +
     '<small>Warna aksen aplikasi. Biru, Oranye, dan Merah Natal ditukar pakai Koin Belajar</small></div>' +
     '<div class="swatch-aksen">' + TEMA_AKSEN.map((t) => {
       const terkunci = t.harga > 0 && !koinData().temaDimiliki.includes(t.id);
