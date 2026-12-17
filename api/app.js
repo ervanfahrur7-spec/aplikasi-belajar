@@ -23,6 +23,10 @@ async function redisPipeline(commands) {
   });
   if (!res.ok) throw new Error("Upstash error " + res.status);
   const data = await res.json();
+  // Pipeline Upstash bisa HTTP 200 tapi per-perintah error; jangan diam-diam
+  // menganggap sesi/data tersimpan padahal SET-nya gagal.
+  const gagal = Array.isArray(data) && data.find((d) => d && d.error);
+  if (gagal) throw new Error("Upstash error: " + gagal.error);
   return data.map((d) => d.result);
 }
 
@@ -707,6 +711,9 @@ async function finishGoogleLogin(info) {
   await storeSetEx(sessionKey(token),
     { sub: info.sub, createdAt: now(), expiresAt: now() + SESSION_TTL_SEC * 1000 },
     SESSION_TTL_SEC);
+  const cekSesi = await storeGet(sessionKey(token));
+  if (!cekSesi || cekSesi.sub !== info.sub)
+    throw { status: 503, message: "Sesi login gagal disimpan di server. Coba masuk lagi ya." };
   return Object.assign({ sessionToken: token, user: publicUser(user) },
     await accountKeyInfo(info.sub));
 }
