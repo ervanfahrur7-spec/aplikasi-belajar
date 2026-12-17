@@ -244,6 +244,18 @@
     color:#fff; background:linear-gradient(135deg,var(--aksen,#0d9488),var(--aksen2,#0891b2)); }
   .akun-teks { flex:1; min-width:180px; }
   .ownkey .row > div:first-child { flex:3; }
+  .otak-pilih { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .otak-pilih button { flex:1; min-width:150px; border-radius:16px; padding:11px 12px; text-align:left; }
+  .otak-pilih button small { display:block; font-weight:400; opacity:.85; margin-top:2px; }
+  .cek-baris { display:flex; gap:9px; align-items:flex-start; margin:10px 0; cursor:pointer;
+    font-size:14px; color:var(--teks); font-weight:500; }
+  .cek-baris input { width:19px; height:19px; margin-top:1px; accent-color:var(--aksen); flex:none; }
+  .btn-deep { border-radius:999px; padding:8px 14px; font-size:13px; }
+  .msg.menunggu { color:var(--teks2); font-style:italic; }
+  .titik-berpikir { display:inline-block; width:8px; height:8px; border-radius:50%;
+    background:var(--aksen); margin-right:8px; animation:denyutBerpikir 1s ease-in-out infinite; }
+  @keyframes denyutBerpikir { 0%,100% { opacity:.35; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
+  @media (prefers-reduced-motion: reduce) { .titik-berpikir { animation:none; } }
 
   .tutor-options { gap:10px; margin-bottom:4px; }
   .tutor-options > div { min-width:100px; }
@@ -570,6 +582,7 @@
       <div class="composer-actions">
         <button id="btnFotoSoal" onclick="pickFotoSoal(true)" title="Foto soal pakai kamera, dibaca Tutor AI">Kamera</button>
         <button onclick="pickFotoSoal(false)" title="Pilih gambar soal dari galeri">Galeri</button>
+        <button id="btnDeep" class="btn-deep" onclick="toggleDeep()" aria-pressed="false" title="AI berpikir lebih lama sebelum menjawab, buat soal susah. Lebih boros kuota.">Berpikir mendalam</button>
         <span class="spacer"></span>
         <button class="primary" onclick="sendTutor()">Kirim</button>
       </div>
@@ -581,16 +594,30 @@
     <div class="card" id="homeTarget"></div>
     <div class="card ownkey">
       <div class="row" style="align-items:center">
-        <div><strong>Kunci AI sendiri</strong><div class="muted" id="ownKeyStatus"></div></div>
-        <button onclick="toggleOwnKey()">Atur kunci</button>
+        <div><strong>Otak AI &amp; kunci sendiri</strong><div class="muted" id="ownKeyStatus"></div></div>
+        <button onclick="toggleOwnKey()">Atur otak AI</button>
       </div>
       <div id="ownKeyForm" class="hidden">
-        <p class="muted">Pakai kuota Groq gratis kamu sendiri, biar nggak berbagi kuota sama pemakai lain. Buat kunci gratis di <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>, lalu tempel di sini. Kunci tersimpan cuma di perangkat ini dan tidak dibagikan ke anggota grup.</p>
+        <label>Otak AI yang dipakai</label>
+        <div class="otak-pilih" role="group" aria-label="Pilihan otak AI">
+          <button id="btnOtakGroq" onclick="pilihOtak('groq')">Groq (bawaan)<small>Kuota bersama pemilik aplikasi, atau kunci Groq kamu sendiri</small></button>
+          <button id="btnOtakGemini" onclick="pilihOtak('gemini')">Gemini<small>Pintar, pakai kunci Gemini kamu sendiri</small></button>
+        </div>
+        <p class="muted">Soal kuota, jujur-jujuran: kuota bersama Groq terbatas dan dibagi semua pemakai, jadi kadang bisa habis/ramai. Gemini gratis kuotanya kecil, sekitar 20 chat per hari untuk model Flash (angka pastinya bisa berubah dari Google). Pakai kunci sendiri biar kuotamu tidak berbagi. Kunci tersimpan di perangkat ini; kalau kamu masuk dengan Google, kunci juga disimpan terenkripsi ke akunmu dan otomatis kepakai di perangkat lain, tanpa pernah ditampilkan lagi.</p>
+        <label class="cek-baris" id="fallbackBaris"><input type="checkbox" id="fallbackGroq" onchange="setFallbackGroq(this.checked)"><span>Otomatis pindah ke Groq kalau Gemini habis/error. Kalau ini mati, aplikasi tidak akan diam-diam ganti otak; kamu dikasih tahu dulu.</span></label>
         <label>Kunci Groq kamu</label>
+        <p class="muted" style="margin:4px 0">Buat kunci gratis di <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>, lalu tempel di sini.</p>
         <input id="ownKeyInput" type="password" autocomplete="off" placeholder="gsk_...">
         <div class="row" style="margin-top:8px">
-          <button class="primary" onclick="saveOwnKey()">Simpan kunci</button>
-          <button onclick="deleteOwnKey()">Hapus kunci</button>
+          <button class="primary" onclick="saveOwnKey('groq')">Simpan kunci Groq</button>
+          <button onclick="deleteOwnKey('groq')">Hapus kunci Groq</button>
+        </div>
+        <label style="display:block;margin-top:16px">Kunci Gemini kamu</label>
+        <p class="muted" style="margin:4px 0">Buat kunci gratis di <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, lalu tempel di sini.</p>
+        <input id="ownGeminiKeyInput" type="password" autocomplete="off" placeholder="Tempel kunci Gemini...">
+        <div class="row" style="margin-top:8px">
+          <button class="primary" onclick="saveOwnKey('gemini')">Simpan kunci Gemini</button>
+          <button onclick="deleteOwnKey('gemini')">Hapus kunci Gemini</button>
         </div>
       </div>
     </div>
@@ -792,34 +819,83 @@ const store = {
 };
 
 let akun = store.get("ab_session", null); // {token, user:{name,email,picture}}
-let akunPunyaKunci = false;
+let tutorMenunggu = ""; // teks indikator saat menunggu jawaban tutor
+let akunPunyaKunci = false; // kunci Groq di akun
+let akunPunyaKunciGemini = false;
 let kunciAkunTersedia = false;
 function ownGroqKey() { return store.get("ab_groq_key", ""); }
+function ownGeminiKey() { return store.get("ab_gemini_key", ""); }
+function otakAI() { return store.get("ab_ai_provider", "groq") === "gemini" ? "gemini" : "groq"; }
+function fallbackGroq() { return store.get("ab_ai_fallback_groq", false) === true; }
+function deepThinking() { return store.get("ab_deep_thinking", false) === true; }
+function pilihOtak(provider) {
+  store.set("ab_ai_provider", provider === "gemini" ? "gemini" : "groq");
+  renderOwnKey();
+  if (provider === "gemini" && !ownGeminiKey() && !akunPunyaKunciGemini)
+    alert("Otak Gemini dipilih. Isi dulu kunci Gemini kamu di bawah ini ya, kalau tidak Tutor AI akan minta kuncinya. Kuota Gemini gratis kecil, sekitar 20 chat per hari untuk model Flash.");
+}
+function setFallbackGroq(nyala) { store.set("ab_ai_fallback_groq", Boolean(nyala)); renderOwnKey(); }
+function toggleDeep() {
+  store.set("ab_deep_thinking", !deepThinking());
+  renderDeep();
+}
+function renderDeep() {
+  const btn = $("btnDeep");
+  if (!btn) return;
+  const nyala = deepThinking();
+  btn.classList.toggle("aktif", nyala);
+  btn.setAttribute("aria-pressed", nyala ? "true" : "false");
+  btn.textContent = nyala ? "Berpikir mendalam: nyala" : "Berpikir mendalam";
+}
+function statusKunci(provider) {
+  const loginAkun = akun && akun.user;
+  const diAkun = provider === "gemini" ? akunPunyaKunciGemini : akunPunyaKunci;
+  const lokal = provider === "gemini" ? ownGeminiKey() : ownGroqKey();
+  if (loginAkun && diAkun) return "kunci akunmu sendiri (otomatis di semua perangkat)";
+  if (lokal) return "kunci kamu sendiri di perangkat ini" +
+    (loginAkun ? "" : " (masuk Google biar ikut ke perangkat lain)");
+  return "";
+}
 function renderOwnKey() {
-  const has = Boolean(ownGroqKey());
-  const loginAkun = typeof akun !== "undefined" && akun && akun.user;
-  const kunciDiAkun = typeof akunPunyaKunci !== "undefined" && akunPunyaKunci;
-  $("ownKeyStatus").textContent = loginAkun && kunciDiAkun
-    ? "Aktif: Tutor AI pakai kunci akunmu sendiri, otomatis di semua perangkat yang login."
-    : has
-    ? "Aktif: Tutor AI pakai kuota kamu sendiri di perangkat ini." +
-      (loginAkun ? " Kunci ini juga disimpan terenkripsi ke akunmu." : " Masuk dengan Google biar kunci ini ikut ke perangkat lain.")
-    : "Belum diisi: Tutor AI pakai kuota bersama pemilik aplikasi.";
+  const otak = otakAI();
+  const status = statusKunci(otak);
+  $("ownKeyStatus").textContent = otak === "gemini"
+    ? "Aktif: Gemini" + (status ? ", pakai " + status + "." : ", tapi kunci Gemini belum diisi.") +
+      " Kuota gratisnya kecil, sekitar 20 chat/hari." +
+      (fallbackGroq() ? " Otomatis pindah ke Groq kalau Gemini habis." : "")
+    : "Aktif: Groq (bawaan), " + (status ? "pakai " + status + "." :
+      "pakai kuota bersama pemilik aplikasi yang terbatas dan dibagi semua pemakai.");
+  $("btnOtakGroq").classList.toggle("aktif", otak === "groq");
+  $("btnOtakGemini").classList.toggle("aktif", otak === "gemini");
+  $("fallbackBaris").classList.toggle("hidden", otak !== "gemini");
+  $("fallbackGroq").checked = fallbackGroq();
   $("ownKeyInput").value = "";
-  $("ownKeyInput").placeholder = has ? "Kunci tersimpan (tempel baru buat ganti)" : "gsk_...";
+  $("ownKeyInput").placeholder = ownGroqKey() || akunPunyaKunci
+    ? "Kunci Groq tersimpan (tempel baru buat ganti)" : "gsk_...";
+  $("ownGeminiKeyInput").value = "";
+  $("ownGeminiKeyInput").placeholder = ownGeminiKey() || akunPunyaKunciGemini
+    ? "Kunci Gemini tersimpan (tempel baru buat ganti)" : "Tempel kunci Gemini...";
+  renderDeep();
 }
 function toggleOwnKey() { $("ownKeyForm").classList.toggle("hidden"); renderOwnKey(); }
-async function saveOwnKey() {
-  const key = $("ownKeyInput").value.trim();
-  if (!/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key)) { alert("Kuncinya tidak valid. Tempel kunci Groq yang awalnya gsk_ ya."); return; }
-  store.set("ab_groq_key", key);
-  if (typeof akun !== "undefined" && akun && akun.token) {
+function tandaiKunciAkun(r) {
+  if (!r) return;
+  akunPunyaKunci = Boolean(r.hasAccountKey);
+  akunPunyaKunciGemini = Boolean(r.hasGeminiAccountKey);
+  kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+}
+async function saveOwnKey(provider) {
+  const gemini = provider === "gemini";
+  const key = $(gemini ? "ownGeminiKeyInput" : "ownKeyInput").value.trim();
+  if (!gemini && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key)) { alert("Kuncinya tidak valid. Tempel kunci Groq yang awalnya gsk_ ya."); return; }
+  if (gemini && !/^[A-Za-z0-9_-]{20,200}$/.test(key)) { alert("Kunci Gemini tidak valid. Tempel kunci dari aistudio.google.com/apikey ya."); return; }
+  store.set(gemini ? "ab_gemini_key" : "ab_groq_key", key);
+  if (akun && akun.token) {
     try {
-      const r = await api("saveAccountKey", { sessionToken: akun.token, groqKey: key });
-      akunPunyaKunci = Boolean(r.hasAccountKey);
-      kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+      const r = await api("saveAccountKey", { sessionToken: akun.token, provider, key });
+      tandaiKunciAkun(r);
       renderOwnKey();
-      alert("Kunci tersimpan terenkripsi di akunmu. Perangkat lain yang login akun ini otomatis memakai token kamu sendiri.");
+      alert("Kunci " + (gemini ? "Gemini" : "Groq") + " tersimpan terenkripsi di akunmu. Perangkat lain yang login akun ini otomatis memakai token kamu sendiri.");
       return;
     } catch (e) {
       renderOwnKey();
@@ -828,17 +904,18 @@ async function saveOwnKey() {
     }
   }
   renderOwnKey();
-  alert("Kunci tersimpan di perangkat ini. Tutor AI sekarang pakai kuota kamu sendiri.");
+  alert("Kunci " + (gemini ? "Gemini" : "Groq") + " tersimpan di perangkat ini. Tutor AI sekarang pakai kuota kamu sendiri.");
 }
-async function deleteOwnKey() {
-  try { localStorage.removeItem("ab_groq_key"); } catch {}
-  if (typeof akun !== "undefined" && akun && akun.token &&
-      typeof akunPunyaKunci !== "undefined" && akunPunyaKunci) {
+async function deleteOwnKey(provider) {
+  const gemini = provider === "gemini";
+  try { localStorage.removeItem(gemini ? "ab_gemini_key" : "ab_groq_key"); } catch {}
+  const diAkun = gemini ? akunPunyaKunciGemini : akunPunyaKunci;
+  if (akun && akun.token && diAkun) {
     try {
-      await api("deleteAccountKey", { sessionToken: akun.token });
-      akunPunyaKunci = false;
+      const r = await api("deleteAccountKey", { sessionToken: akun.token, provider });
+      tandaiKunciAkun(r);
       renderOwnKey();
-      alert("Kunci dihapus dari perangkat ini dan dari akunmu.");
+      alert("Kunci " + (gemini ? "Gemini" : "Groq") + " dihapus dari perangkat ini dan dari akunmu.");
       return;
     } catch (e) {
       renderOwnKey();
@@ -847,7 +924,7 @@ async function deleteOwnKey() {
     }
   }
   renderOwnKey();
-  alert("Kunci dihapus dari perangkat ini.");
+  alert("Kunci " + (gemini ? "Gemini" : "Groq") + " dihapus dari perangkat ini.");
 }
 
 async function api(action, data) {
@@ -855,9 +932,17 @@ async function api(action, data) {
   if (["tutor", "sendMessage", "createQuiz", "fotoSoal", "buatFlashcard"].includes(action)) {
     const sesi = store.get("ab_session", null);
     if (sesi && sesi.token) payload.sessionToken = sesi.token;
-    // Kalau akun sudah punya kunci tersimpan, server memakainya; kunci lokal
-    // hanya dikirim bila akun belum punya kunci (atau belum login).
-    if (ownGroqKey() && !(typeof akunPunyaKunci !== "undefined" && akunPunyaKunci && sesi && sesi.token))
+    payload.provider = otakAI();
+    payload.fallbackGroq = fallbackGroq();
+    if (action === "tutor" || action === "fotoSoal") payload.deep = deepThinking();
+    // Kunci lokal hanya dikirim bila akun belum punya kunci provider itu
+    // (kalau sudah, server memakai kunci akun terenkripsi).
+    const login = Boolean(sesi && sesi.token);
+    if (ownGeminiKey() && !(akunPunyaKunciGemini && login))
+      payload.geminiKey = ownGeminiKey();
+    // Kunci Groq dikirim bila otak Groq, atau Gemini dengan fallback nyala.
+    if (ownGroqKey() && (payload.provider === "groq" || payload.fallbackGroq) &&
+        !(akunPunyaKunci && login))
       payload.groqKey = ownGroqKey();
   }
   const res = await fetch("/api/app", {
@@ -1382,7 +1467,11 @@ function renderTutor(ikutBawah, pesanBaru) {
       ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
         '<button onclick="copyText(' + i + ')">Salin</button></div>'
       : "") +
-    "</div>").join("");
+    "</div>").join("") +
+    (tutorMenunggu
+      ? '<div class="msg tutor menunggu"><div class="who">Tutor AI</div>' +
+        '<span class="titik-berpikir"></span>' + esc(tutorMenunggu) + "</div>"
+      : "");
   const hasReply = tutorHistory.some((m) => m.role !== "user");
   $("tutorFollow").innerHTML = hasReply
     ? '<button onclick="followTutor(\'Jelaskan lagi dengan cara yang lebih simpel\')">Jelaskan lebih simpel</button>' +
@@ -1401,6 +1490,9 @@ async function sendTutor(textOverride) {
   chatTujuan.messages.push({ role: "user", text });
   tutorHistory = chatTujuan.messages;
   simpanTutor();
+  tutorMenunggu = deepThinking()
+    ? "Lagi berpikir mendalam, tunggu sebentar ya..."
+    : "Lagi mikir...";
   renderTutor(ikut, true);
   try {
     const r = await api("tutor", {
@@ -1412,6 +1504,7 @@ async function sendTutor(textOverride) {
   } catch (e) {
     chatTujuan.messages.push({ role: "assistant", text: "Maaf, ada masalah: " + e.message });
   }
+  tutorMenunggu = "";
   selesaiChatTujuan(chatTujuan, ikut);
 }
 function followTutor(text) { sendTutor(text); }
@@ -2059,7 +2152,8 @@ async function createQuiz() {
     const data = { code: cur.code, pid: cur.pid, source: quizForm.source, mode: quizForm.mode, timerSec: quizForm.timerSec };
     if (quizForm.source === "custom") data.questions = quizForm.questions;
     else { data.topic = $("quizTopic").value; data.count = quizForm.count; }
-    await api("createQuiz", data);
+    const rQuiz = await api("createQuiz", data);
+    if (rQuiz.note) alert(rQuiz.note.trim());
     quizForm.questions = [{ text: "", options: ["", "", "", ""], correct: 0, explanation: "" }];
     pollRoom();
   } catch (e) { quizErr = e.message; renderQuiz(); }
@@ -2480,6 +2574,7 @@ async function onFotoSoal(input) {
     const note = $("tutorInput").value.trim();
     $("tutorInput").value = "";
     chatTujuan.messages.push({ role: "user", text: note || "Foto soal", img: dataUrl });
+    tutorMenunggu = deepThinking() ? "Lagi berpikir mendalam membaca foto soalmu..." : "Lagi membaca foto soalmu...";
     if (chatTujuan.id === activeChatId) { tutorHistory = chatTujuan.messages; simpanTutor(); renderTutor(ikut, true); }
     else { simpanChats(); renderChatList(); }
     const r = await api("fotoSoal", {
@@ -2492,6 +2587,7 @@ async function onFotoSoal(input) {
     chatTujuan.messages.push({ role: "assistant", text: "Maaf, foto soalnya belum bisa kubaca: " + e.message });
   }
   $("btnFotoSoal").disabled = false;
+  tutorMenunggu = "";
   selesaiChatTujuan(chatTujuan, ikut);
 }
 // Kecilkan gambar di browser (maks sisi terpanjang maxPx, JPEG) biar kiriman tidak kegedean.
@@ -2581,6 +2677,7 @@ async function fcBuatAI() {
     });
     fcSaveSets(sets);
     renderFlashcards();
+    if (r.note) $("fcErr").textContent = r.note.trim();
     fcStartStudy(sets[0].id);
   } catch (e) {
     $("fcErr").textContent = "Gagal membuat flashcard: " + e.message;
@@ -2991,8 +3088,7 @@ async function terimaLoginGoogle(resp) {
   try {
     const r = await api("loginGoogle", { credential: resp.credential });
     akun = { token: r.sessionToken, user: r.user };
-    akunPunyaKunci = Boolean(r.hasAccountKey);
-    kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+    tandaiKunciAkun(r);
     store.set("ab_session", akun);
     renderAkun();
     await sinkronSekarang();
@@ -3004,23 +3100,27 @@ async function terimaLoginGoogle(resp) {
 }
 async function keluarAkun() {
   const token = akun && akun.token;
-  akun = null; akunPunyaKunci = false;
+  akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
   try { localStorage.removeItem("ab_session"); } catch {}
   renderAkun();
   statusAkun("Sudah keluar. Data di perangkat ini tetap ada.");
   if (token) { try { await api("logout", { sessionToken: token }); } catch {} }
 }
 
-// Kunci Groq lokal yang sudah ada ikut disimpan ke akun saat login,
-// supaya perangkat lain otomatis memakai token pengguna sendiri.
+// Kunci lokal yang sudah ada (Groq dan Gemini) ikut disimpan terenkripsi ke
+// akun saat login, supaya perangkat lain otomatis memakai token pengguna.
 async function unggahKunciLokalKeAkun() {
-  if (!akun || akunPunyaKunci || !ownGroqKey()) return;
-  try {
-    const r = await api("saveAccountKey", { sessionToken: akun.token, groqKey: ownGroqKey() });
-    akunPunyaKunci = Boolean(r.hasAccountKey);
-    kunciAkunTersedia = Boolean(r.accountKeyAvailable);
-  } catch (e) {
-    statusAkun(e.message);
+  if (!akun) return;
+  const antre = [];
+  if (!akunPunyaKunci && ownGroqKey()) antre.push(["groq", ownGroqKey()]);
+  if (!akunPunyaKunciGemini && ownGeminiKey()) antre.push(["gemini", ownGeminiKey()]);
+  for (const [provider, key] of antre) {
+    try {
+      const r = await api("saveAccountKey", { sessionToken: akun.token, provider, key });
+      tandaiKunciAkun(r);
+    } catch (e) {
+      statusAkun(e.message);
+    }
   }
 }
 
@@ -3130,7 +3230,7 @@ async function sinkronSekarang() {
     statusAkun("Data tersinkron ke akunmu.");
   } catch (e) {
     if (/Sesi masuk|Belum masuk/.test(e.message || "")) {
-      akun = null; akunPunyaKunci = false;
+      akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
       try { localStorage.removeItem("ab_session"); } catch {}
       renderAkun();
       statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
@@ -3207,15 +3307,14 @@ api("authConfig").then((cfg) => {
 if (akun && akun.token) {
   api("me", { sessionToken: akun.token }).then(async (r) => {
     akun.user = r.user;
-    akunPunyaKunci = Boolean(r.hasAccountKey);
-    kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+    tandaiKunciAkun(r);
     store.set("ab_session", akun);
     renderAkun();
     await sinkronSekarang();
     await unggahKunciLokalKeAkun();
     renderOwnKey();
   }).catch(() => {
-    akun = null; akunPunyaKunci = false;
+    akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
     try { localStorage.removeItem("ab_session"); } catch {}
     renderAkun();
     statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
