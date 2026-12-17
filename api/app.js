@@ -181,6 +181,7 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey) {
   const key = groqKey(ownKey);
   const model = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
   let res;
+  for (let attempt = 0; attempt < 2; attempt++) {
   try {
     res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -188,6 +189,8 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey) {
       body: JSON.stringify({
         model,
         temperature: 0.4,
+        max_tokens: 1500,
+        reasoning_effort: "none",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: [
@@ -199,6 +202,10 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey) {
     });
   } catch (e) {
     throw { status: 502, message: "Tidak bisa menghubungi Tutor AI buat membaca foto. Cek koneksi internet lalu coba lagi." };
+  }
+  if (res.status !== 429 || attempt === 1) break;
+  await res.text().catch(() => "");
+  await new Promise((r) => setTimeout(r, 4000));
   }
   if (!res.ok) {
     await res.text().catch(() => "");
