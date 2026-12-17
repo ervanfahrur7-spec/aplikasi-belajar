@@ -47,6 +47,15 @@
   .msg.system { align-self:center; border:none; color:#666; font-size:13px; text-align:center; background:transparent; }
   .msg .who { font-size:12px; color:#666; margin-bottom:3px; }
   .msg img { max-width:100%; border-radius:6px; display:block; }
+  .gambar-ai { position:relative; min-height:180px; border-radius:14px; overflow:hidden;
+    background:linear-gradient(135deg,rgba(13,148,136,.14),rgba(8,145,178,.14)); margin-bottom:6px; }
+  .gambar-ai img { width:100%; opacity:0; transition:opacity .4s ease; margin-bottom:0 !important; }
+  .gambar-ai.siap img { opacity:1; }
+  .gambar-ai .gambar-loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    gap:8px; color:#0f766e; font-size:14px; padding:16px; text-align:center; }
+  .gambar-ai.siap .gambar-loading, .gambar-ai.gagal .gambar-loading { display:none; }
+  .gambar-ai .gambar-gagal { padding:18px 14px; text-align:center; color:#b91c1c; font-size:14px; }
+  .gambar-ai .gambar-gagal button { margin-top:10px; }
   .msg .aksi { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
   .msg .aksi button { padding:3px 8px; font-size:12px; }
   .composer { display:flex; gap:8px; align-items:flex-end; }
@@ -554,11 +563,12 @@
     nav.main button span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .composer { padding:11px; }
     .composer-actions { display:grid; gap:8px;
-      grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
-      grid-template-areas:"kamera galeri kirim" "deep deep deep"; }
+      grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+      grid-template-areas:"kamera galeri gambar" "deep deep kirim"; }
     .composer-actions > button:nth-child(1) { grid-area:kamera; }
     .composer-actions > button:nth-child(2) { grid-area:galeri; }
-    .composer-actions > button:nth-child(3) { grid-area:deep; }
+    .composer-actions > button:nth-child(3) { grid-area:gambar; }
+    .composer-actions > button:nth-child(4) { grid-area:deep; }
     .composer-actions .spacer { display:none; }
     .composer-actions > button.primary { grid-area:kirim; padding:9px 20px; }
     .composer-actions button { padding:9px 10px; font-size:14px; }
@@ -860,6 +870,7 @@
       <div class="composer-actions">
         <button id="btnFotoSoal" onclick="pickFotoSoal(true)" title="Foto soal pakai kamera, dibaca Tutor AI">Kamera</button>
         <button onclick="pickFotoSoal(false)" title="Pilih gambar soal dari galeri">Galeri</button>
+        <button id="btnBuatGambar" onclick="buatGambarDariInput()" title="AI membuat gambar dari deskripsi yang kamu tulis">Buat gambar</button>
         <button id="btnDeep" class="btn-deep" onclick="toggleDeep()" aria-pressed="false" title="AI berpikir lebih lama sebelum menjawab, buat soal susah. Lebih boros kuota.">Berpikir mendalam</button>
         <span class="spacer"></span>
         <button class="primary" onclick="sendTutor()">Kirim</button>
@@ -1908,10 +1919,14 @@ function renderTutor(ikutBawah, pesanBaru) {
     '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
     '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" +
     (m.img ? '<img alt="Foto soal" src="' + m.img + '">' : "") +
+    (m.imgAi ? '<div class="gambar-ai"><div class="gambar-loading"><span class="titik-berpikir"></span>Lagi membuat gambar...</div>' +
+      '<img alt="Gambar buatan AI" src="' + esc(m.imgAi) + '" loading="lazy" ' +
+      'onload="this.parentNode.classList.add(\'siap\')" onerror="gambarAiGagal(this,' + i + ')"></div>' : "") +
     esc(m.role === "user" ? m.text : bersihkanTeks(m.text)) +
     (m.role !== "user"
       ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
-        '<button onclick="copyText(' + i + ')">Salin</button></div>'
+        '<button onclick="copyText(' + i + ')">Salin</button>' +
+        (m.imgAi ? '<button onclick="unduhGambarAi(' + i + ')">Unduh gambar</button>' : "") + '</div>'
       : "") +
     "</div>").join("") +
     (tutorMenunggu
@@ -1930,6 +1945,8 @@ function renderTutor(ikutBawah, pesanBaru) {
 async function sendTutor(textOverride) {
   const text = (textOverride || $("tutorInput").value).trim();
   if (!text) return;
+  const perintahGambar = text.match(/^(?:tolong\s+)?(?:(?:buatkan|buat|bikin(?:in)?|create|draw|generate)\s+(?:gambar|ilustrasi|foto|image|picture)|gambar(?:kan)?|lukis(?:kan)?)\s*[:\-]?\s+(.{3,})$/i);
+  if (perintahGambar) { $("tutorInput").value = ""; buatGambarAi(perintahGambar[1].trim(), text); return; }
   $("tutorInput").value = "";
   const ikut = dekatBawahChat();
   const chatTujuan = activeChat();
@@ -1966,7 +1983,9 @@ function clearTutor() {
 function copyText(i) { navigator.clipboard && navigator.clipboard.writeText(tutorHistory[i].text); }
 function saveNote(i) {
   const notes = store.get("ab_notes", []);
-  notes.unshift({ id: Date.now(), title: $("tutorSubject").value + " - " + new Date().toLocaleDateString("id-ID"), text: tutorHistory[i].text });
+  const mNote = tutorHistory[i];
+  notes.unshift({ id: Date.now(), title: $("tutorSubject").value + " - " + new Date().toLocaleDateString("id-ID"),
+    text: mNote.text + (mNote.imgAi ? "\nGambar: " + mNote.imgAi : "") });
   store.set("ab_notes", notes);
   alert("Tersimpan ke catatan.");
 }
@@ -3271,6 +3290,64 @@ function quizRankHtml() {
     rows.map((r) =>
       "<tr><td>" + r.rank + "</td><td>" + esc(r.name) + (r.pid === cur.pid ? " (kamu)" : "") +
       "</td><td>" + r.total + "</td><td>" + r.quizzes + "</td></tr>").join("") + "</table>";
+}
+
+// ---------- AI buat gambar (Pollinations, gratis tanpa kunci) ----------
+function urlGambarAi(deskripsi, seed) {
+  const prompt = deskripsi + ", clean detailed illustration, vibrant colors";
+  return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
+    "?width=1024&height=1024&seed=" + seed + "&nologo=true";
+}
+function buatGambarDariInput() {
+  const deskripsi = $("tutorInput").value.trim()
+    .replace(/^(?:tolong\s+)?(?:(?:buatkan|buat|bikin(?:in)?)\s+(?:gambar|ilustrasi|foto)|gambar(?:kan)?|lukis(?:kan)?)\s*[:\-]?\s+/i, "");
+  if (deskripsi.length < 3) {
+    $("fotoErr").textContent = "Tulis dulu deskripsi gambarnya di kotak pertanyaan, misalnya: kucing astronot di bulan.";
+    $("tutorInput").focus();
+    return;
+  }
+  $("fotoErr").textContent = "";
+  $("tutorInput").value = "";
+  buatGambarAi(deskripsi, "Buatkan gambar " + deskripsi);
+}
+function buatGambarAi(deskripsi, teksPengguna) {
+  const ikut = dekatBawahChat();
+  const chatTujuan = activeChat();
+  chatTujuan.messages.push({ role: "user", text: teksPengguna });
+  chatTujuan.messages.push({ role: "assistant",
+    text: "Ini gambarnya: " + deskripsi,
+    imgAi: urlGambarAi(deskripsi, Math.floor(Math.random() * 1000000)),
+    promptGambar: deskripsi });
+  selesaiChatTujuan(chatTujuan, ikut);
+}
+function gambarAiGagal(img, i) {
+  const wrap = img.parentNode;
+  if (!wrap || wrap.classList.contains("gagal")) return;
+  wrap.classList.add("gagal");
+  wrap.innerHTML = '<div class="gambar-gagal">Gambarnya gagal dibuat, layanannya lagi ramai.' +
+    '<br><button onclick="cobaLagiGambarAi(' + i + ')">Coba lagi</button></div>';
+}
+function cobaLagiGambarAi(i) {
+  const m = tutorHistory[i];
+  if (!m || !m.promptGambar) return;
+  m.imgAi = urlGambarAi(m.promptGambar, Math.floor(Math.random() * 1000000));
+  simpanTutor(); renderTutor(true, true);
+}
+async function unduhGambarAi(i) {
+  const m = tutorHistory[i];
+  if (!m || !m.imgAi) return;
+  try {
+    const r = await fetch(m.imgAi);
+    if (!r.ok) throw new Error("unduh gagal");
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "xuexi-gambar.jpg";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch {
+    window.open(m.imgAi, "_blank");
+  }
 }
 
 // ---------- foto soal ----------
@@ -4993,6 +5070,9 @@ const KAMUS_EN = {
   "Bantu PR langkah demi langkah": "Homework help, step by step",
   "Kuis 5 soal": "5-question quiz", "Latihan soal": "Practice questions",
   "Rangkum": "Summarize", "Kamera": "Camera", "Galeri": "Gallery",
+  "Buat gambar": "Create image", "Lagi membuat gambar...": "Creating image...",
+  "Unduh gambar": "Download image", "Coba lagi": "Try again",
+  "Gambarnya gagal dibuat, layanannya lagi ramai.": "The image failed to generate, the service is busy.",
   "Berpikir mendalam": "Deep thinking", "Kirim": "Send",
   "Tulis pertanyaan atau materi yang mau dipelajari...": "Write a question or material to learn...",
   "Otak AI & kunci sendiri": "AI brain & your own key", "Atur otak AI": "Set up AI brain",
@@ -5147,6 +5227,9 @@ const KAMUS_ZH = {
   "Bantu PR langkah demi langkah": "一步一步辅导作业",
   "Kuis 5 soal": "5 道题测验", "Latihan soal": "练习题",
   "Rangkum": "总结", "Kamera": "相机", "Galeri": "相册",
+  "Buat gambar": "生成图片", "Lagi membuat gambar...": "正在生成图片……",
+  "Unduh gambar": "下载图片", "Coba lagi": "重试",
+  "Gambarnya gagal dibuat, layanannya lagi ramai.": "图片生成失败，服务正忙。",
   "Berpikir mendalam": "深度思考", "Kirim": "发送",
   "Tulis pertanyaan atau materi yang mau dipelajari...": "写下你想学习的问题或内容……",
   "Otak AI & kunci sendiri": "AI 模型与你的密钥", "Atur otak AI": "设置 AI 模型",
