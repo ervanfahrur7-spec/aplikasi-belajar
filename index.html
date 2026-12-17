@@ -371,7 +371,19 @@
   .composer-actions .spacer { flex:1; }
   .composer-actions button { border-radius:999px; padding:8px 16px; }
   /* ===== Upgrade: gaya/ukuran gambar + poles visual ===== */
-  .gambar-pilihan { display:flex; flex-direction:column; gap:6px; }
+  .gambar-pilihan { display:flex; flex-direction:column; gap:6px; overflow:hidden;
+    max-height:0; opacity:0; visibility:hidden; transform:translateY(-4px); margin-top:-10px;
+    transition:max-height .35s ease, opacity .25s ease, transform .3s ease, margin .3s ease, visibility 0s linear .35s; }
+  .gambar-pilihan.terbuka { max-height:190px; opacity:1; visibility:visible; transform:none; margin-top:0;
+    transition:max-height .35s ease, opacity .25s ease, transform .3s ease, margin .3s ease; }
+  .gambar-kepala { display:flex; align-items:flex-start; gap:8px; }
+  .gambar-kepala strong { font-size:13.5px; color:var(--teks); }
+  .gambar-kepala small { display:block; font-size:12px; color:var(--teks2); margin-top:1px; }
+  .gambar-tutup { margin-left:auto; flex:none; width:28px; height:28px; padding:0; border-radius:999px;
+    line-height:1; font-size:16px; }
+  #btnBuatGambar.aktif { background:linear-gradient(135deg,var(--aksen),var(--aksen2)); color:#fff; border:none;
+    box-shadow:0 6px 16px rgba(13,148,136,.35), inset 0 1px 0 rgba(255,255,255,.55); }
+  @media (prefers-reduced-motion: reduce) { .gambar-pilihan { transition:none; } }
   .gambar-baris { display:flex; align-items:center; gap:6px; min-width:0; }
   .gambar-baris > span { flex:none; font-size:12px; font-weight:700; color:var(--teks2); width:52px; }
   .gambar-chips { display:flex; gap:6px; overflow-x:auto; padding:2px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
@@ -994,7 +1006,10 @@
     <div id="fotoPreview"></div>
     <div class="composer" id="tutorComposer">
       <textarea id="tutorInput" rows="2" placeholder="Tulis pertanyaan atau materi yang mau dipelajari..."></textarea>
-      <div class="gambar-pilihan" id="gambarPilihan">
+      <div class="gambar-pilihan" id="gambarPilihan" aria-hidden="true">
+        <div class="gambar-kepala"><div><strong>Buat gambar AI</strong>
+          <small>Tulis deskripsi gambarnya, pilih gaya &amp; ukuran, lalu tekan Kirim.</small></div>
+          <button type="button" class="gambar-tutup" onclick="tutupPanelGambar()" aria-label="Tutup pilihan gambar" title="Tutup">×</button></div>
         <div class="gambar-baris"><span>Gaya</span><div class="gambar-chips" id="gambarGayaChips">
           <button type="button" data-gaya="ilustrasi" onclick="pilihGayaGambar('ilustrasi')">Ilustrasi</button>
           <button type="button" data-gaya="foto" onclick="pilihGayaGambar('foto')">Foto realistis</button>
@@ -1011,7 +1026,7 @@
       <div class="composer-actions">
         <button id="btnFotoSoal" onclick="pickFotoSoal(true)" title="Foto soal pakai kamera, dibaca Tutor AI">Kamera</button>
         <button onclick="pickFotoSoal(false)" title="Pilih gambar soal dari galeri">Galeri</button>
-        <button id="btnBuatGambar" onclick="buatGambarDariInput()" title="AI membuat gambar dari deskripsi yang kamu tulis">Buat gambar</button>
+        <button id="btnBuatGambar" onclick="buatGambarDariInput()" aria-expanded="false" aria-controls="gambarPilihan" title="AI membuat gambar dari deskripsi yang kamu tulis">Buat gambar</button>
         <button id="btnDeep" class="btn-deep" onclick="toggleDeep()" aria-pressed="false" title="AI berpikir lebih lama sebelum menjawab, buat soal susah. Lebih boros kuota.">Berpikir mendalam</button>
         <span class="spacer"></span>
         <button class="primary" onclick="sendTutor()">Kirim</button>
@@ -2123,7 +2138,8 @@ async function sendTutor(textOverride) {
   const text = (textOverride || $("tutorInput").value).trim();
   if (!text) return;
   const perintahGambar = text.match(/^(?:tolong\s+)?(?:(?:buatkan|buat|bikin(?:in)?|create|draw|generate)\s+(?:gambar|ilustrasi|foto|image|picture)|gambar(?:kan)?|lukis(?:kan)?)\s*[:\-]?\s+(.{3,})$/i);
-  if (perintahGambar) { $("tutorInput").value = ""; buatGambarAi(perintahGambar[1].trim(), text); return; }
+  if (perintahGambar) { $("tutorInput").value = ""; tutupPanelGambar(); buatGambarAi(perintahGambar[1].trim(), text); return; }
+  if (panelGambarTerbuka && !textOverride) { buatGambarDariInput(); return; }
   $("tutorInput").value = "";
   const ikut = dekatBawahChat();
   const chatTujuan = activeChat();
@@ -3501,16 +3517,58 @@ function urlGambarAi(deskripsi, seed, gaya, ukuran) {
     "?width=" + dim[0] + "&height=" + dim[1] + "&seed=" + seed + "&model=flux&nologo=true";
 }
 tandaiPilihanGambar();
+// Panel Gaya+Ukuran tersembunyi bawaan; baru muncul saat mau buat gambar.
+let panelGambarTerbuka = false;
+const PLACEHOLDER_BIASA = "Tulis pertanyaan atau materi yang mau dipelajari...";
+const PLACEHOLDER_GAMBAR = "Tulis deskripsi gambarnya... misalnya: kucing astronot di bulan";
+function aturPlaceholderGambar(modeGambar) {
+  const input = $("tutorInput");
+  const teks = modeGambar ? PLACEHOLDER_GAMBAR : PLACEHOLDER_BIASA;
+  input.setAttribute("data-asli-placeholder", teks);
+  input.setAttribute("placeholder", teks);
+  if (typeof terapkanBahasa === "function") terapkanBahasa();
+}
+function bukaPanelGambar(fokus) {
+  if (panelGambarTerbuka) { if (fokus) $("tutorInput").focus(); return; }
+  panelGambarTerbuka = true;
+  $("gambarPilihan").classList.add("terbuka");
+  $("gambarPilihan").setAttribute("aria-hidden", "false");
+  $("btnBuatGambar").classList.add("aktif");
+  $("btnBuatGambar").setAttribute("aria-expanded", "true");
+  aturPlaceholderGambar(true);
+  if (fokus) $("tutorInput").focus();
+}
+function tutupPanelGambar() {
+  if (!panelGambarTerbuka) return;
+  panelGambarTerbuka = false;
+  $("gambarPilihan").classList.remove("terbuka");
+  $("gambarPilihan").setAttribute("aria-hidden", "true");
+  $("btnBuatGambar").classList.remove("aktif");
+  $("btnBuatGambar").setAttribute("aria-expanded", "false");
+  $("fotoErr").textContent = "";
+  aturPlaceholderGambar(false);
+}
+// Mengetik perintah "buatkan gambar ..." otomatis memunculkan panel pilihan.
+$("tutorInput").addEventListener("input", () => {
+  if (/^(?:tolong\s+)?(?:(?:buatkan|buat|bikin(?:in)?|create|draw|generate)\s+(?:gambar|ilustrasi|foto|image|picture)|gambar(?:kan)?|lukis(?:kan)?)\b/i
+      .test($("tutorInput").value.trim())) bukaPanelGambar(false);
+});
+$("tutorInput").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && panelGambarTerbuka) tutupPanelGambar();
+});
 function buatGambarDariInput() {
+  // Tekan pertama: buka panel + fokus nulis deskripsi. Tekan lagi (atau Kirim): buat.
+  if (!panelGambarTerbuka) { bukaPanelGambar(true); return; }
   const deskripsi = $("tutorInput").value.trim()
     .replace(/^(?:tolong\s+)?(?:(?:buatkan|buat|bikin(?:in)?)\s+(?:gambar|ilustrasi|foto)|gambar(?:kan)?|lukis(?:kan)?)\s*[:\-]?\s+/i, "");
   if (deskripsi.length < 3) {
-    $("fotoErr").textContent = "Tulis dulu deskripsi gambarnya di kotak pertanyaan, misalnya: kucing astronot di bulan.";
+    $("fotoErr").textContent = "Tulis dulu deskripsi gambarnya, misalnya: kucing astronot di bulan.";
     $("tutorInput").focus();
     return;
   }
   $("fotoErr").textContent = "";
   $("tutorInput").value = "";
+  tutupPanelGambar();
   buatGambarAi(deskripsi, "Buatkan gambar " + deskripsi);
 }
 function buatGambarAi(deskripsi, teksPengguna) {
@@ -5371,6 +5429,9 @@ const KAMUS_EN = {
   "Kuis 5 soal": "5-question quiz", "Latihan soal": "Practice questions",
   "Rangkum": "Summarize", "Kamera": "Camera", "Galeri": "Gallery",
   "Buat gambar": "Create image", "Lagi membuat gambar...": "Creating image...",
+  "Buat gambar AI": "Create AI image",
+  "Tulis deskripsi gambarnya, pilih gaya & ukuran, lalu tekan Kirim.": "Write the image description, pick a style & size, then tap Send.",
+  "Tulis deskripsi gambarnya... misalnya: kucing astronot di bulan": "Describe the image... e.g. an astronaut cat on the moon",
   "Gaya": "Style", "Ilustrasi": "Illustration", "Foto realistis": "Realistic photo",
   "Anime": "Anime", "3D": "3D", "Lukisan": "Painting", "Ukuran": "Size",
   "Persegi": "Square", "Lebar 16:9": "Wide 16:9", "Tinggi 9:16": "Tall 9:16",
@@ -5531,6 +5592,9 @@ const KAMUS_ZH = {
   "Kuis 5 soal": "5 道题测验", "Latihan soal": "练习题",
   "Rangkum": "总结", "Kamera": "相机", "Galeri": "相册",
   "Buat gambar": "生成图片", "Lagi membuat gambar...": "正在生成图片……",
+  "Buat gambar AI": "生成 AI 图片",
+  "Tulis deskripsi gambarnya, pilih gaya & ukuran, lalu tekan Kirim.": "写下图片描述，选择风格和尺寸，然后点发送。",
+  "Tulis deskripsi gambarnya... misalnya: kucing astronot di bulan": "描述你想要的图片……例如：月亮上的宇航员猫",
   "Gaya": "风格", "Ilustrasi": "插画", "Foto realistis": "写实照片",
   "Anime": "动漫", "3D": "3D", "Lukisan": "绘画", "Ukuran": "尺寸",
   "Persegi": "方形", "Lebar 16:9": "宽屏 16:9", "Tinggi 9:16": "竖屏 9:16",
@@ -5662,7 +5726,7 @@ let bahasaObserver = null, bahasaTimer = null;
 function terjemahkanNode(root) {
   const kamus = bahasaApp() === "en" ? KAMUS_EN : bahasaApp() === "zh" ? KAMUS_ZH : null;
   const elemen = root.querySelectorAll(
-    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .pengaturan strong, .bantuan summary, .bantuan p, .plugin-kartu small, #view-plugin p, .apk-card strong, .apk-card small, .apk-card p, .apk-card a");
+    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .pengaturan strong, .bantuan summary, .bantuan p, .plugin-kartu small, .gambar-kepala strong, .gambar-kepala small, #view-plugin p, .apk-card strong, .apk-card small, .apk-card p, .apk-card a");
   const proses = (node) => {
     if (!teksAsli.has(node)) teksAsli.set(node, node.nodeValue);
     const asli = teksAsli.get(node);
