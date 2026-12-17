@@ -407,6 +407,24 @@ function publicQuiz(quiz, myProg, board) {
 }
 
 // ---------- handler utama ----------
+// Bersihkan jawaban AI dari kode LaTeX/markdown biar enak dibaca siswa.
+function cleanReply(t) {
+  return String(t || "")
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1/$2")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "akar($1)")
+    .replace(/\\times/g, "×").replace(/\\cdot/g, "·").replace(/\\div/g, "÷")
+    .replace(/\\leq/g, "≤").replace(/\\geq/g, "≥").replace(/\\neq/g, "≠")
+    .replace(/\\pm/g, "±").replace(/\\pi/g, "π").replace(/\\infty/g, "∞")
+    .replace(/\$\$?/g, "")
+    .replace(/\\[a-zA-Z]+/g, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[{}]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+const PLAIN = " Tulis jawaban sebagai teks biasa yang bersih: JANGAN pakai LaTeX, tanda $, kode rumus, atau markdown seperti ** dan #. Tulis rumus dengan simbol biasa, contoh 7 × 8 = 56, pecahan ditulis 1/2, pangkat ditulis x^2.";
+
 async function handle(body) {
   const action = body.action;
 
@@ -427,10 +445,10 @@ async function handle(body) {
       .join("\n");
     const system =
       "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
-      ", pelajaran " + subject + ". Jawab jelas, ramah, tidak bertele-tele. " + MODE_PROMPT[mode];
+      ", pelajaran " + subject + ". Jawab jelas, ramah, tidak bertele-tele. " + MODE_PROMPT[mode] + PLAIN;
     const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
-    const reply = await askGroq(system, user, body.groqKey);
+    const reply = cleanReply(await askGroq(system, user, body.groqKey));
     return { reply };
   }
 
@@ -443,11 +461,11 @@ async function handle(body) {
       ", pelajaran " + subject + ". Baca soal pada gambar, tulis ulang bunyi soalnya secara singkat, " +
       "lalu jawab langkah demi langkah dengan penjelasan alasannya sampai jawaban akhir. " +
       "Kalau gambar buram atau soalnya tidak terbaca, katakan terus terang bagian mana yang tidak terbaca " +
-      "dan minta foto yang lebih jelas, jangan mengarang soal.";
+      "dan minta foto yang lebih jelas, jangan mengarang soal." + PLAIN;
     const user = note
       ? "Ini foto soalku. Catatan tambahan: " + note
       : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
-    const reply = await askGroqVision(system, user, body.image, body.groqKey);
+    const reply = cleanReply(await askGroqVision(system, user, body.image, body.groqKey));
     return { reply };
   }
 
@@ -582,8 +600,8 @@ async function handle(body) {
       const system =
         "Kamu Tutor AI di grup diskusi belajar berbahasa Indonesia. Pelajaran grup: " + room.subject +
         ". Materi/tugas yang dibahas: " + (room.task || "-") +
-        ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup.";
-      const reply = await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body.groqKey);
+        ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup." + PLAIN;
+      const reply = cleanReply(await askGroq(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body.groqKey));
       tutorMsg = await appendMessage(code, {
         type: "tutor", senderId: "tutor", senderName: "Tutor AI", text: reply,
       });
