@@ -1038,6 +1038,18 @@ const store = {
 };
 
 let akun = store.get("ab_session", null); // {token, user:{name,email,picture}}
+// Deklarasi ini harus di atas: inisialisasi awal (showView -> renderTarget ->
+// streak, renderAkun, proses hash login Google) berjalan sebelum bagian
+// streak/akun di bawah, jadi const/let di sana kena TDZ dan menghentikan
+// seluruh script (sesi login tidak tersimpan).
+const MILESTONE_STREAK = [3, 7, 14, 30, 60, 100];
+let googleClientId = null;
+let authConfigSelesai = false;
+let authConfigJalan = false;
+let sinkronJalan = false;
+let sinkronTimer = null;
+let menerapkanDataServer = false;
+const KUNCI_SINKRON = ["ab_tutor_chats", "ab_flashcards", "ab_notes", "ab_schedules", "ab_belajar"];
 let tutorMenunggu = ""; // teks indikator saat menunggu jawaban tutor
 let akunPunyaKunci = false; // kunci Groq di akun
 let akunPunyaKunciGemini = false;
@@ -1170,7 +1182,11 @@ async function api(action, data) {
     body: JSON.stringify(payload),
   });
   const json = await res.json().catch(() => ({}));
-  if (!json.ok) throw new Error(json.error || ("Error " + res.status));
+  if (!json.ok) {
+    const err = new Error(json.error || ("Error " + res.status));
+    err.status = res.status;
+    throw err;
+  }
   return json;
 }
 
@@ -1228,6 +1244,7 @@ let activeChatId = "";
 // dihapus) dan bisa dibuka dari sana. Chat kosong ini baru masuk Riwayat
 // setelah pesan pertama terkirim, jadi tidak menumpuk.
 let chatBaruSementara = null;
+let tutorHistory = []; // diisi mulaiChatKosong() di bawah; deklarasi harus mendahului muatChats
 function mulaiChatKosong() {
   chatBaruSementara = buatChat([]);
   activeChatId = chatBaruSementara.id;
@@ -1259,7 +1276,7 @@ function daftarkanChatSementara(c) {
     chatBaruSementara = null;
   }
 }
-let tutorHistory = activeChat().messages;
+tutorHistory = activeChat().messages;
 function simpanChats() {
   daftarkanChatSementara(chatBaruSementara);
   const payload = () => JSON.stringify({ activeId: activeChatId, chats: tutorChats });
@@ -3359,7 +3376,6 @@ function renderFlashcards() {
 // Data di ab_belajar: {target, days:{tgl:menit}, sessionStart,
 //   freezes, freezeUsed:{tgl:true}, freezeAwardedOn:{tgl:true},
 //   bestStreak, milestonesCelebrated:[..], streakBannerMilestone, streakInit}
-const MILESTONE_STREAK = [3, 7, 14, 30, 60, 100];
 function dayKey(d) {
   const x = d || new Date();
   return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" +
@@ -3713,13 +3729,6 @@ function isiContoh(teks) { const el = $("tutorInput"); el.value = teks; el.focus
 // Login opsional: tanpa login aplikasi tetap jalan seperti biasa, data lokal.
 // Sudah login: chat tutor, flashcard, catatan, jadwal, target/streak disinkronkan
 // ke akun, dan kunci Groq pribadi (bila disimpan) dipakai server dari akun.
-let googleClientId = null;
-let authConfigSelesai = false;
-let authConfigJalan = false;
-let sinkronJalan = false;
-let sinkronTimer = null;
-let menerapkanDataServer = false;
-const KUNCI_SINKRON = ["ab_tutor_chats", "ab_flashcards", "ab_notes", "ab_schedules", "ab_belajar"];
 
 function statusAkun(teks) {
   const el = $("akunStatus");
@@ -4152,11 +4161,15 @@ if (!hashLoginDitangani && akun && akun.token) {
     await sinkronSekarang();
     await unggahKunciLokalKeAkun();
     renderOwnKey();
-  }).catch(() => {
-    akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
-    try { localStorage.removeItem("ab_session"); } catch {}
-    renderAkun();
-    statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
+  }).catch((e) => {
+    // Hanya sesi yang benar-benar ditolak server (401) yang dihapus.
+    // Error jaringan/server sesaat tidak boleh membuat pengguna login ulang.
+    if (e && e.status === 401) {
+      akun = null; akunPunyaKunci = false; akunPunyaKunciGemini = false;
+      try { localStorage.removeItem("ab_session"); } catch {}
+      renderAkun();
+      statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
+    }
   });
 }
 
