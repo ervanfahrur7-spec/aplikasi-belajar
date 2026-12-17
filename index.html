@@ -484,10 +484,22 @@ api("config").then((cfg) => {
 
 // ---------- chat tutor ----------
 let tutorHistory = store.get("ab_tutor_history", []);
+
+function bersihkanTeks(t) {
+  return String(t || "")
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1/$2")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "akar($1)")
+    .replace(/\\times/g, "×").replace(/\\cdot/g, "·").replace(/\\div/g, "÷")
+    .replace(/\\leq/g, "≤").replace(/\\geq/g, "≥").replace(/\\neq/g, "≠")
+    .replace(/\\pm/g, "±").replace(/\\pi/g, "π").replace(/\\infty/g, "∞")
+    .replace(/\$\$?/g, "").replace(/\\[a-zA-Z]+/g, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "")
+    .replace(/[{}]/g, "");
+}
 function renderTutor() {
   $("tutorLog").innerHTML = tutorHistory.map((m, i) =>
     '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
-    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" + esc(m.text) +
+    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" + esc(m.role === "user" ? m.text : bersihkanTeks(m.text)) +
     (m.role !== "user"
       ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
         '<button onclick="copyText(' + i + ')">Salin</button></div>'
