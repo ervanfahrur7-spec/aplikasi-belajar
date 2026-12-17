@@ -346,6 +346,55 @@
     header, nav.main, .card, .composer, .tabs, .msg, .fitur button, .soalbox, .fc-side, .chat-drawer, .btn-scroll-bawah { background:rgba(255,255,255,.94); }
     body.warna header { background:rgba(13,148,136,.94); }
   }
+
+  /* ===== Pilihan custom liquid glass (pengganti dropdown bawaan) ===== */
+  div:has(> select.pilih-asli) { position:relative; }
+  select.pilih-asli { position:absolute !important; left:0; top:0; width:1px !important; height:1px !important;
+    opacity:0 !important; pointer-events:none !important; margin:0 !important; padding:0 !important; border:none !important; }
+  .pilih-btn { width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px;
+    text-align:left; border-radius:14px; padding:11px 13px; min-height:46px;
+    background:linear-gradient(160deg,rgba(255,255,255,.92),rgba(240,253,250,.82)); }
+  .pilih-btn .pilih-nilai { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pilih-btn .pilih-panah { flex:none; width:18px; height:18px; color:var(--aksen); transition:transform .25s ease; }
+  .pilih-btn[aria-expanded="true"] { border-color:rgba(13,148,136,.55); box-shadow:0 0 0 4px rgba(45,212,191,.18); }
+  .pilih-btn[aria-expanded="true"] .pilih-panah { transform:rotate(180deg); }
+  .pilih-scrim { position:fixed; inset:0; z-index:90; background:rgba(8,47,52,.34);
+    opacity:0; pointer-events:none; transition:opacity .25s ease; }
+  .pilih-scrim.buka { opacity:1; pointer-events:auto; }
+  .pilih-panel { position:fixed; z-index:91; left:50%; bottom:calc(12px + env(safe-area-inset-bottom));
+    width:min(520px,calc(100vw - 24px)); max-height:min(72vh,560px); display:flex; flex-direction:column;
+    border-radius:26px; padding:10px; border:1px solid var(--tepi);
+    background:rgba(240,253,250,.88);
+    backdrop-filter:blur(14px) saturate(1.5); -webkit-backdrop-filter:blur(14px) saturate(1.5);
+    box-shadow:0 18px 44px rgba(12,74,80,.28), inset 0 1px 0 rgba(255,255,255,.95);
+    opacity:0; pointer-events:none; transform:translate(-50%,26px) scale(.98);
+    transition:opacity .25s ease, transform .3s cubic-bezier(.32,.72,.24,1); }
+  .pilih-panel.buka { opacity:1; pointer-events:auto; transform:translate(-50%,0) scale(1); }
+  .pilih-panel .pilih-pegangan { width:44px; height:5px; border-radius:999px; margin:2px auto 8px;
+    background:rgba(13,148,136,.35); flex:none; }
+  .pilih-panel .pilih-judul { font-weight:700; font-size:16px; padding:2px 10px 10px; flex:none; }
+  .pilih-list { overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    display:flex; flex-direction:column; gap:4px; padding:2px; }
+  .pilih-opsi { width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px;
+    text-align:left; border-radius:16px; padding:14px; font-size:16px;
+    background:transparent; border:1px solid transparent; box-shadow:none; }
+  .pilih-opsi:hover { background:rgba(255,255,255,.75); }
+  .pilih-opsi .pilih-centang { flex:none; width:22px; height:22px; opacity:0; }
+  .pilih-opsi.terpilih { color:#fff; border:none;
+    background:linear-gradient(135deg,var(--aksen),var(--aksen2));
+    box-shadow:0 8px 20px rgba(13,148,136,.38), inset 0 1px 0 rgba(255,255,255,.55); }
+  .pilih-opsi.terpilih .pilih-centang { opacity:1; }
+  .pilih-opsi:disabled { opacity:.45; }
+  .pomo-chips { display:flex; gap:8px; }
+  .pomo-chips button { flex:1; border-radius:999px; padding:12px 4px; font-weight:600; }
+  @media (min-width:721px) {
+    .pilih-panel { bottom:auto; top:50%; transform:translate(-50%,-46%) scale(.98); }
+    .pilih-panel.buka { transform:translate(-50%,-50%) scale(1); }
+    .pilih-panel .pilih-pegangan { display:none; }
+  }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    .pilih-panel { background:rgba(240,253,250,.97); }
+  }
 </style>
 </head>
 <body>
@@ -2444,6 +2493,154 @@ function isiContoh(teks) { const el = $("tutorInput"); el.value = teks; el.focus
   if (a) a.textContent = sapa + ", mau belajar apa hari ini?";
   if (b) b.textContent = motivasi[hari % motivasi.length];
 })();
+
+// ---------- pilihan custom liquid glass (pengganti dropdown bawaan) ----------
+// Select asli tetap di DOM (disembunyikan) jadi .value dan event change identik;
+// yang terlihat tombol kaca + panel pilihan buatan sendiri. Durasi Pomodoro jadi chip.
+let pilihAktif = null; // { sel, btn }
+const pilihScrim = document.createElement("div");
+pilihScrim.className = "pilih-scrim";
+const pilihPanel = document.createElement("div");
+pilihPanel.className = "pilih-panel";
+pilihPanel.setAttribute("role", "listbox");
+pilihPanel.innerHTML = '<div class="pilih-pegangan"></div><div class="pilih-judul"></div><div class="pilih-list"></div>';
+document.body.appendChild(pilihScrim);
+document.body.appendChild(pilihPanel);
+pilihScrim.addEventListener("click", tutupPilih);
+document.addEventListener("keydown", (e) => {
+  if (!pilihAktif) return;
+  if (e.key === "Escape") { const btn = pilihAktif.btn; tutupPilih(); btn.focus(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+    const opsi = [...pilihPanel.querySelectorAll(".pilih-opsi:not(:disabled)")];
+    if (!opsi.length) return;
+    e.preventDefault();
+    const i = opsi.indexOf(document.activeElement);
+    const tujuan = e.key === "Home" ? opsi[0]
+      : e.key === "End" ? opsi[opsi.length - 1]
+      : opsi[(i + (e.key === "ArrowDown" ? 1 : -1) + opsi.length) % opsi.length];
+    if (tujuan) tujuan.focus();
+  }
+});
+function judulPilih(sel) {
+  const wrap = sel.closest("div");
+  const lab = wrap && wrap.querySelector("label");
+  return lab ? lab.textContent.trim() : "Pilih";
+}
+function sinkronPilih(sel) {
+  const terpilih = sel.options[sel.selectedIndex];
+  if (sel._pilihBtn) {
+    sel._pilihBtn.querySelector(".pilih-nilai").textContent = terpilih ? terpilih.text : "";
+    sel._pilihBtn.setAttribute("aria-label", judulPilih(sel) + ": " + (terpilih ? terpilih.text : ""));
+  }
+  if (sel._pilihChips) {
+    sel._pilihChips.querySelectorAll("button").forEach((b) =>
+      b.classList.toggle("aktif", b.dataset.nilai === sel.value));
+  }
+}
+function setNilaiPilih(sel, nilai) {
+  if (sel.value === nilai) { sinkronPilih(sel); return; }
+  sel.value = nilai;
+  sel.dispatchEvent(new Event("input", { bubbles: true }));
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+  sinkronPilih(sel);
+}
+function bukaPilih(sel, btn) {
+  pilihAktif = { sel, btn };
+  btn.setAttribute("aria-expanded", "true");
+  pilihPanel.querySelector(".pilih-judul").textContent = judulPilih(sel);
+  const list = pilihPanel.querySelector(".pilih-list");
+  list.innerHTML = "";
+  [...sel.options].forEach((opt) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pilih-opsi" + (opt.value === sel.value ? " terpilih" : "");
+    b.setAttribute("role", "option");
+    b.setAttribute("aria-selected", opt.value === sel.value ? "true" : "false");
+    b.disabled = opt.disabled;
+    const teks = document.createElement("span");
+    teks.textContent = opt.text;
+    b.appendChild(teks);
+    b.insertAdjacentHTML("beforeend",
+      '<svg class="pilih-centang" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>');
+    b.addEventListener("click", () => { setNilaiPilih(sel, opt.value); tutupPilih(); btn.focus(); });
+    list.appendChild(b);
+  });
+  pilihScrim.classList.add("buka");
+  pilihPanel.classList.add("buka");
+  const fokus = list.querySelector(".terpilih") || list.querySelector(".pilih-opsi:not(:disabled)");
+  if (fokus) { fokus.focus({ preventScroll: true }); fokus.scrollIntoView({ block: "nearest" }); }
+}
+function tutupPilih() {
+  if (pilihAktif) pilihAktif.btn.setAttribute("aria-expanded", "false");
+  pilihAktif = null;
+  pilihScrim.classList.remove("buka");
+  pilihPanel.classList.remove("buka");
+}
+function pasangPilih(sel) {
+  if (!sel || sel.dataset.pilihSiap) return;
+  sel.dataset.pilihSiap = "1";
+  sel.classList.add("pilih-asli");
+  sel.setAttribute("aria-hidden", "true");
+  sel.tabIndex = -1;
+  if (sel.id === "pomoDurasi") {
+    const chips = document.createElement("div");
+    chips.className = "pomo-chips";
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", judulPilih(sel));
+    [...sel.options].forEach((opt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = opt.text;
+      b.dataset.nilai = opt.value;
+      b.addEventListener("click", () => {
+        if (typeof pomo !== "undefined" && pomo.running) return; // sama seperti pomoSetDurasi
+        setNilaiPilih(sel, opt.value);
+      });
+      chips.appendChild(b);
+    });
+    sel._pilihChips = chips;
+    sel.after(chips);
+  } else {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pilih-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<span class="pilih-nilai"></span>' +
+      '<svg class="pilih-panah" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    btn.addEventListener("click", () => {
+      if (pilihAktif && pilihAktif.sel === sel) tutupPilih();
+      else bukaPilih(sel, btn);
+    });
+    sel._pilihBtn = btn;
+    sel.after(btn);
+  }
+  sel.addEventListener("change", () => sinkronPilih(sel));
+  // Nilai yang diubah dari JS (mis. buka percakapan lama) ikut menyinkronkan tampilan.
+  const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  if (desc && desc.set) {
+    Object.defineProperty(sel, "value", {
+      configurable: true,
+      get() { return desc.get.call(sel); },
+      set(v) { desc.set.call(sel, v); sinkronPilih(sel); },
+    });
+  }
+  sinkronPilih(sel);
+}
+document.querySelectorAll("select").forEach(pasangPilih);
+// Select yang nanti dibuat dinamis oleh JS (mis. form kuis) ikut diganti tampilannya.
+let pilihScanJadwal = false;
+new MutationObserver((mutasi) => {
+  if (pilihScanJadwal) return;
+  const adaBaru = mutasi.some((m) => [...m.addedNodes].some((n) =>
+    n.nodeType === 1 && (n.tagName === "SELECT" || (n.querySelector && n.querySelector("select:not([data-pilih-siap])")))));
+  if (!adaBaru) return;
+  pilihScanJadwal = true;
+  requestAnimationFrame(() => {
+    pilihScanJadwal = false;
+    document.querySelectorAll("select:not([data-pilih-siap])").forEach(pasangPilih);
+  });
+}).observe(document.body, { childList: true, subtree: true });
 </script>
 <script>
 let installPrompt = null;
