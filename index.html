@@ -943,7 +943,30 @@
         <div><label>Ingatkan (menit sebelumnya)</label>
           <select id="schRemind"><option>0</option><option selected>15</option><option>30</option><option>60</option></select></div>
       </div>
-      <p><button class="primary" onclick="addSchedule()">Tambah jadwal</button></p>
+      <p><button class="primary" onclick="addSchedule()">Tambah jadwal</button> <button onclick="bukaPanelImporJadwal()">Impor jadwal</button></p>
+    </div>
+    <div class="impor-scrim" id="schImporScrim" onclick="tutupPanelImporJadwal()"></div>
+    <div class="impor-panel" id="schImporPanel" role="dialog" aria-label="Impor jadwal">
+      <h3>Impor jadwal</h3>
+      <p class="muted">Kirim langsung file jadwalmu (.ics kalender, .csv, .txt, .json), atau tempel teksnya. File dibaca di perangkat ini saja, tidak diupload ke server.</p>
+      <div class="impor-aksi">
+        <label class="btn-file">Pilih file jadwal<input type="file" accept=".ics,.csv,.txt,.json,text/calendar,text/csv,text/plain,application/json" class="hidden" onchange="bacaFileImporJadwal(this)"></label>
+      </div>
+      <label>Atau tempel teks jadwal</label>
+      <textarea id="schImporTeks" placeholder="Senin 19:00 Matematika&#10;Rabu 19.30 Fisika&#10;2026-12-20 19:30 Ulangan IPA"></textarea>
+      <div class="impor-aksi">
+        <button onclick="bacaTeksImporJadwal()">Baca teks</button>
+        <button class="primary hidden" id="btnImporJadwalPilih" onclick="imporJadwalDipilih()">Impor yang dipilih</button>
+        <button onclick="tutupPanelImporJadwal()">Tutup</button>
+      </div>
+      <details><summary>Contoh format</summary>
+        <p class="muted">Teks: satu jadwal per baris, mis. "Senin 19:00 Matematika" atau "2026-12-20 19.30 Fisika - ulangan".<br>
+        CSV: kolom judul,hari,jam atau judul,tanggal,jam.<br>
+        JSON: [{"judul":"Matematika","hari":"Senin","jam":"19:00"}]<br>
+        ICS: file kalender dari Google Calendar dan sejenisnya.</p>
+      </details>
+      <div class="impor-status" id="schImporStatus"></div>
+      <div class="impor-daftar" id="schImporDaftar"></div>
     </div>
     <h3>Hari ini</h3><div id="schToday"></div>
     <h3>Semua jadwal</h3><div id="schList"></div>
@@ -1784,6 +1807,275 @@ function toggleSchDone(id) {
 function deleteSchedule(id) {
   store.set("ab_schedules", store.get("ab_schedules", []).filter((s) => s.id !== id));
   renderSchedules();
+}
+
+// ---------- impor jadwal dari file/teks ----------
+let imporJadwalItems = [];
+function bukaPanelImporJadwal() {
+  $("schImporPanel").classList.add("buka");
+  $("schImporScrim").classList.add("buka");
+}
+function tutupPanelImporJadwal() {
+  $("schImporPanel").classList.remove("buka");
+  $("schImporScrim").classList.remove("buka");
+}
+function statusImporJadwal(teks, gagal) {
+  const el = $("schImporStatus");
+  el.textContent = teks || "";
+  el.classList.toggle("gagal", Boolean(gagal));
+}
+const HARI_ID = { minggu:0, senin:1, selasa:2, rabu:3, kamis:4, jumat:5, sabtu:6,
+  sunday:0, monday:1, tuesday:2, wednesday:3, thursday:4, friday:5, saturday:6,
+  sun:0, mon:1, tue:2, wed:3, thu:4, fri:5, sat:6 };
+function hariDariNilai(v) {
+  if (v == null) return null;
+  const s = String(v).trim().toLowerCase();
+  if (s in HARI_ID) return HARI_ID[s];
+  if (/^[0-6]$/.test(s)) return Number(s);
+  return null;
+}
+function jamDariNilai(v) {
+  if (v == null) return null;
+  const m = String(v).trim().match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  const h = Number(m[1]), mn = Number(m[2]);
+  if (h > 23 || mn > 59) return null;
+  return String(h).padStart(2, "0") + ":" + String(mn).padStart(2, "0");
+}
+function tanggalDariNilai(v) {
+  if (v == null) return null;
+  const s = String(v).trim();
+  let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+  m = s.match(/(\d{1,2})[\/](\d{1,2})[\/](\d{4})/);
+  if (m) return m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+  return null;
+}
+function buatItemJadwal(title, kind, day, date, time, remind) {
+  title = String(title || "").trim().replace(/\s+/g, " ");
+  if (!title) return null;
+  return { title, kind, day: kind === "weekly" ? day : 0,
+    date: kind === "once" ? date : "", time: time || "19:00",
+    remind: Number.isFinite(Number(remind)) && remind !== "" && remind != null ? Number(remind) : 15 };
+}
+function parseJadwalIcs(teks) {
+  const lines = teks.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "").split("\n");
+  const items = [];
+  let ev = null;
+  const unesc = (s) => s.replace(/\\n/gi, " ").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\").trim();
+  for (const line of lines) {
+    if (line === "BEGIN:VEVENT") { ev = {}; continue; }
+    if (line === "END:VEVENT") {
+      if (ev && ev.summary && ev.dtstart) {
+        const raw = ev.dtstart;
+        let date = null, time = "19:00", day = null;
+        const m = raw.match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
+        if (m) {
+          if (m[4] != null && m[7] === "Z") {
+            const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+            date = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+            time = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+            day = d.getDay();
+          } else {
+            date = m[1] + "-" + m[2] + "-" + m[3];
+            if (m[4] != null) time = m[4] + ":" + m[5];
+            day = new Date(+m[1], +m[2] - 1, +m[3]).getDay();
+          }
+        }
+        if (date) {
+          const rrule = ev.rrule || "";
+          if (/FREQ=WEEKLY/i.test(rrule)) {
+            const byday = (rrule.match(/BYDAY=([A-Z,]+)/i) || [])[1];
+            const codes = { SU:0, MO:1, TU:2, WE:3, TH:4, FR:5, SA:6 };
+            const days = byday ? byday.split(",").map((c) => codes[c.trim().toUpperCase()]).filter((d) => d != null) : [day];
+            for (const d of days) { const it = buatItemJadwal(ev.summary, "weekly", d, "", time, 15); if (it) items.push(it); }
+          } else {
+            const it = buatItemJadwal(ev.summary, "once", 0, date, time, 15);
+            if (it) items.push(it);
+          }
+        }
+      }
+      ev = null; continue;
+    }
+    if (!ev) continue;
+    const idx = line.indexOf(":");
+    if (idx < 0) continue;
+    const key = line.slice(0, idx).split(";")[0].toUpperCase();
+    const val = line.slice(idx + 1);
+    if (key === "SUMMARY") ev.summary = unesc(val);
+    else if (key === "DTSTART") ev.dtstart = val.trim();
+    else if (key === "RRULE") ev.rrule = val.trim();
+  }
+  return items;
+}
+function pisahBarisCsv(line, delim) {
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { out.push(cur.trim()); cur = ""; }
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+function itemDariKolom(title, hariAtauTanggal, jam, remind) {
+  const date = tanggalDariNilai(hariAtauTanggal);
+  const time = jamDariNilai(jam) || jamDariNilai(hariAtauTanggal);
+  if (date) return buatItemJadwal(title, "once", 0, date, time, remind);
+  const day = hariDariNilai(hariAtauTanggal);
+  if (day != null) return buatItemJadwal(title, "weekly", day, "", time, remind);
+  return null;
+}
+function parseJadwalCsv(teks) {
+  const lines = teks.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return [];
+  const delim = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ";" : ",";
+  const rows = lines.map((l) => pisahBarisCsv(l, delim));
+  const head = rows[0].map((h) => h.toLowerCase().trim());
+  const cari = (names) => head.findIndex((h) => names.some((n) => h.includes(n)));
+  const iJudul = cari(["judul", "title", "topik", "pelajaran", "subject", "materi", "nama"]);
+  const iHari = cari(["hari", "day"]);
+  const iTanggal = cari(["tanggal", "date"]);
+  const iJam = cari(["jam", "time", "waktu", "mulai", "pukul"]);
+  const iIngat = cari(["ingat", "remind", "pengingat"]);
+  const adaHeader = iJudul >= 0 || iHari >= 0 || iTanggal >= 0 || iJam >= 0;
+  const items = [];
+  for (const row of rows.slice(adaHeader ? 1 : 0)) {
+    let it = null;
+    if (adaHeader) {
+      const title = iJudul >= 0 ? row[iJudul] : row[0];
+      const kapan = (iTanggal >= 0 && row[iTanggal]) ? row[iTanggal] : (iHari >= 0 ? row[iHari] : "");
+      it = itemDariKolom(title, kapan, iJam >= 0 ? row[iJam] : "", iIngat >= 0 ? row[iIngat] : 15);
+    } else {
+      it = itemDariKolom(row[0], row[1], row[2], row[3]);
+    }
+    if (it) items.push(it);
+  }
+  return items;
+}
+function parseJadwalTxt(teks) {
+  const items = [];
+  for (const rawLine of teks.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const date = tanggalDariNilai(line);
+    const time = jamDariNilai(line);
+    const hariMatch = line.toLowerCase().match(/\b(minggu|senin|selasa|rabu|kamis|jumat|sabtu)\b/);
+    let title = line
+      .replace(/\d{4}-\d{1,2}-\d{1,2}/, " ")
+      .replace(/\d{1,2}\/\d{1,2}\/\d{4}/, " ")
+      .replace(/\b(minggu|senin|selasa|rabu|kamis|jumat|sabtu)\b/i, " ")
+      .replace(/\d{1,2}[:.]\d{2}/, " ")
+      .replace(/^[\s\-–—:|,]+|[\s\-–—:|,]+$/g, "")
+      .replace(/\s+/g, " ").trim();
+    if (!title) continue;
+    let it = null;
+    if (date) it = buatItemJadwal(title, "once", 0, date, time, 15);
+    else if (hariMatch) it = buatItemJadwal(title, "weekly", HARI_ID[hariMatch[1]], "", time, 15);
+    if (it) items.push(it);
+  }
+  return items;
+}
+function parseJadwalJson(teks) {
+  const data = JSON.parse(teks);
+  const arr = Array.isArray(data) ? data : (data.jadwal || data.schedules || data.items || []);
+  if (!Array.isArray(arr)) return [];
+  const items = [];
+  for (const o of arr) {
+    if (!o || typeof o !== "object") continue;
+    const title = o.judul || o.title || o.topik || o.pelajaran || o.subject || o.nama || "";
+    const kapan = o.tanggal || o.date || o.hari || o.day || "";
+    const jam = o.jam || o.time || o.waktu || o.mulai || "";
+    const remind = o.ingatkan != null ? o.ingatkan : (o.remind != null ? o.remind : (o.pengingat != null ? o.pengingat : 15));
+    let it = itemDariKolom(title, kapan, jam, remind);
+    if (!it && (o.kind === "weekly" || o.kind === "once"))
+      it = buatItemJadwal(title, o.kind, Number(o.day) || 0, o.date || "", jamDariNilai(jam) || o.time, remind);
+    if (it) items.push(it);
+  }
+  return items;
+}
+function parseJadwalTeks(teks, namaFile) {
+  const ext = String(namaFile || "").toLowerCase().split(".").pop();
+  const t = String(teks || "").trim();
+  if (!t) return [];
+  if (ext === "ics" || t.includes("BEGIN:VEVENT")) return parseJadwalIcs(t);
+  if (ext === "json" || t.startsWith("[") || t.startsWith("{")) {
+    try { return parseJadwalJson(t); } catch (e) { return []; }
+  }
+  if (ext === "csv" || /[;,]/.test(t.split("\n")[0])) {
+    const csv = parseJadwalCsv(t);
+    if (csv.length) return csv;
+  }
+  return parseJadwalTxt(t);
+}
+function kunciJadwal(s) {
+  return [String(s.title).toLowerCase(), s.kind, s.kind === "weekly" ? s.day : s.date, s.time].join("|");
+}
+function tampilkanPratinjauImporJadwal(items) {
+  const existing = new Set(store.get("ab_schedules", []).map(kunciJadwal));
+  const seen = new Set();
+  imporJadwalItems = items.map((it) => {
+    const k = kunciJadwal(it);
+    const dup = existing.has(k) || seen.has(k);
+    seen.add(k);
+    return Object.assign({}, it, { dup });
+  });
+  const box = $("schImporDaftar");
+  if (!imporJadwalItems.length) {
+    box.innerHTML = "";
+    $("btnImporJadwalPilih").classList.add("hidden");
+    statusImporJadwal("Formatnya belum dikenali atau file kosong. Format yang didukung: .ics (kalender), .csv, .txt, .json. Contoh teks: Senin 19:00 Matematika", true);
+    return;
+  }
+  box.innerHTML = imporJadwalItems.map((it, i) =>
+    '<label class="impor-item' + (it.dup ? " sudah-ada" : "") + '">' +
+    '<input type="checkbox" data-impor-jadwal="' + i + '"' + (it.dup ? " disabled" : " checked") + '>' +
+    '<span><strong>' + esc(it.title) + '</strong><br><span class="muted">' +
+    esc(it.kind === "weekly" ? "Tiap " + DAY_NAMES[it.day] : it.date) + " jam " + esc(it.time) +
+    (it.dup ? " — sudah ada, tidak diimpor" : "") + "</span></span></label>").join("");
+  $("btnImporJadwalPilih").classList.remove("hidden");
+  const baru = imporJadwalItems.filter((it) => !it.dup).length;
+  statusImporJadwal("Ketemu " + imporJadwalItems.length + " jadwal, " + baru + " baru. Centang yang mau diimpor lalu tap Impor yang dipilih.");
+}
+function bacaFileImporJadwal(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try { tampilkanPratinjauImporJadwal(parseJadwalTeks(String(reader.result || ""), file.name)); }
+    catch (e) { statusImporJadwal("File gagal dibaca. Format yang didukung: .ics, .csv, .txt, .json.", true); }
+  };
+  reader.onerror = () => statusImporJadwal("File gagal dibaca. Coba file lain ya.", true);
+  reader.readAsText(file);
+  input.value = "";
+}
+function bacaTeksImporJadwal() {
+  const teks = $("schImporTeks").value;
+  if (!teks.trim()) { statusImporJadwal("Tempel teks jadwalnya dulu, atau pilih file.", true); return; }
+  tampilkanPratinjauImporJadwal(parseJadwalTeks(teks, ""));
+}
+function imporJadwalDipilih() {
+  const dipilih = Array.from(document.querySelectorAll("[data-impor-jadwal]:checked"))
+    .map((el) => imporJadwalItems[Number(el.dataset.imporJadwal)])
+    .filter((it) => it && !it.dup);
+  if (!dipilih.length) { statusImporJadwal("Tidak ada jadwal yang dipilih.", true); return; }
+  const list = store.get("ab_schedules", []);
+  const now = Date.now();
+  dipilih.forEach((it, i) => list.push({
+    id: now + i, title: it.title, kind: it.kind, day: it.day, date: it.date,
+    time: it.time, remind: it.remind, doneDates: [], updatedAt: now,
+  }));
+  store.set("ab_schedules", list);
+  renderSchedules();
+  imporJadwalItems = [];
+  $("schImporDaftar").innerHTML = "";
+  $("btnImporJadwalPilih").classList.add("hidden");
+  statusImporJadwal("Berhasil impor " + dipilih.length + " jadwal. Sudah masuk daftar jadwalmu.");
 }
 const reminded = new Set();
 function checkReminders() {
