@@ -257,6 +257,12 @@
   @keyframes denyutBerpikir { 0%,100% { opacity:.35; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
   @media (prefers-reduced-motion: reduce) { .titik-berpikir { animation:none; } }
 
+  /* Chat kosong (baru buka aplikasi / chat baru): sapaan sampai kotak tanya
+     berada di area tengah layar, tanpa perlu scroll. */
+  #view-tutor.chat-kosong .chat-utama { min-height:calc(100dvh - 240px);
+    display:flex; flex-direction:column; justify-content:center; }
+  #view-tutor.chat-kosong .chatlog { margin:0; }
+  #view-tutor.chat-kosong #tutorFollow { margin:0 !important; }
   .tutor-options { gap:10px; margin-bottom:4px; }
   .tutor-options > div { min-width:100px; }
   .chatlog { gap:10px; margin:14px 0; }
@@ -495,7 +501,12 @@
     .composer-actions button { padding:9px 10px; font-size:14px; }
     .btn-deep { width:100%; }
     .btn-scroll-bawah { right:14px; bottom:calc(92px + env(safe-area-inset-bottom)); }
-    .akun-teks { min-width:0; }
+    /* Kartu Akun bertumpuk: judul, teks full-width, tombol di bawahnya. */
+    .akun-isi { flex-direction:column; align-items:stretch; gap:10px; }
+    .akun-teks { min-width:0; width:100%; flex:none; }
+    .akun-isi > button { width:100%; padding:12px; }
+    .akun-isi #btnGoogle { display:flex; justify-content:center; width:100%; }
+    .akun-foto { align-self:flex-start; }
     .ownkey .row > * { min-width:0; }
   }
   @media (max-width:380px) {
@@ -598,6 +609,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M5 12l7 7 7-7"/></svg>
       <span class="badge-baru hidden" id="badgePesanBaru">Baru</span>
     </button>
+    <div class="chat-utama" id="chatUtama">
     <div class="hero">
       <h2 id="heroSapa">Halo, mau belajar apa hari ini?</h2>
       <p id="heroMotivasi">Tanya tutor AI, diskusi bareng temen, atau adu cepat kuis di grup.</p>
@@ -647,6 +659,7 @@
     <input id="fotoSoalInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onFotoSoal(this)">
     <input id="fotoGaleriInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
     <div id="fotoErr" class="err"></div>
+    </div>
     <div class="card akun"><div class="akun-isi" id="akunIsi"></div></div>
     <div class="card" id="homeTarget"></div>
     <div class="card ownkey">
@@ -1061,27 +1074,45 @@ function buatChat(messages) {
 }
 let tutorChats = [];
 let activeChatId = "";
+// Percakapan kosong sementara: setiap aplikasi dibuka/restart layar Chat mulai
+// dari obrolan kosong baru. Chat lama tetap tersimpan di Riwayat (tidak
+// dihapus) dan bisa dibuka dari sana. Chat kosong ini baru masuk Riwayat
+// setelah pesan pertama terkirim, jadi tidak menumpuk.
+let chatBaruSementara = null;
+function mulaiChatKosong() {
+  chatBaruSementara = buatChat([]);
+  activeChatId = chatBaruSementara.id;
+  tutorHistory = chatBaruSementara.messages;
+  return chatBaruSementara;
+}
 (function muatChats() {
   const saved = store.get("ab_tutor_chats", null);
   if (saved && Array.isArray(saved.chats) && saved.chats.length) {
-    tutorChats = saved.chats.filter((c) => c && Array.isArray(c.messages));
-    activeChatId = saved.activeId || "";
+    // Percakapan kosong sisa versi lama tidak ikut disimpan lagi.
+    tutorChats = saved.chats.filter((c) => c && Array.isArray(c.messages) && c.messages.length);
   }
   if (!tutorChats.length) {
     // Migrasi riwayat lama jadi percakapan pertama, tidak hilang.
     const lama = store.get("ab_tutor_history", []);
-    tutorChats = [buatChat(Array.isArray(lama) ? lama : [])];
-    activeChatId = tutorChats[0].id;
+    if (Array.isArray(lama) && lama.length) tutorChats = [buatChat(lama)];
   }
-  if (!tutorChats.some((c) => c.id === activeChatId)) activeChatId = tutorChats[0].id;
+  mulaiChatKosong();
 })();
 function activeChat() {
+  if (chatBaruSementara && chatBaruSementara.id === activeChatId) return chatBaruSementara;
   let c = tutorChats.find((x) => x.id === activeChatId);
-  if (!c) { c = tutorChats[0] || buatChat([]); if (!tutorChats.length) tutorChats = [c]; activeChatId = c.id; }
+  if (!c) c = mulaiChatKosong();
   return c;
+}
+function daftarkanChatSementara(c) {
+  if (c && chatBaruSementara && c.id === chatBaruSementara.id && c.messages.length) {
+    tutorChats.unshift(c);
+    chatBaruSementara = null;
+  }
 }
 let tutorHistory = activeChat().messages;
 function simpanChats() {
+  daftarkanChatSementara(chatBaruSementara);
   const payload = () => JSON.stringify({ activeId: activeChatId, chats: tutorChats });
   try { localStorage.setItem("ab_tutor_chats", payload()); return true; } catch {}
   // Kuota localStorage penuh (biasanya karena foto): lepas gambar tertua dari
@@ -1153,10 +1184,7 @@ function terapkanChatAktif() {
 function newChat() {
   toggleChatDrawer(false);
   if (!activeChat().messages.length) { $("tutorInput").focus(); return; }
-  const c = buatChat([]);
-  tutorChats.unshift(c);
-  activeChatId = c.id;
-  simpanChats();
+  mulaiChatKosong();
   terapkanChatAktif();
   renderTutor();
   window.scrollTo({ top: 0, behavior: gerakDikurangi() ? "auto" : "smooth" });
@@ -1164,6 +1192,7 @@ function newChat() {
 }
 function openChat(id) {
   if (!tutorChats.some((c) => c.id === id)) return;
+  chatBaruSementara = null;
   activeChatId = id;
   simpanChats();
   toggleChatDrawer(false);
@@ -1176,9 +1205,8 @@ function deleteChat(id, ev) {
   const c = tutorChats.find((x) => x.id === id);
   if (!c || !confirm('Hapus percakapan "' + (c.title || "Chat baru") + '"?')) return;
   tutorChats = tutorChats.filter((x) => x.id !== id);
-  if (!tutorChats.length) tutorChats = [buatChat([])];
   if (activeChatId === id) {
-    activeChatId = tutorChats.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id;
+    mulaiChatKosong();
     simpanChats(); terapkanChatAktif(); renderTutor();
   } else { simpanChats(); renderChatList(); }
 }
@@ -1438,6 +1466,7 @@ function jalankanImpor() {
     subject: "", level: "", mode: "", source: c.source, importedAt: Date.now(), messages: c.messages,
   }));
   tutorChats = baru.concat(tutorChats);
+  chatBaruSementara = null;
   activeChatId = baru[0].id;
   if (!simpanChats()) {
     tutorChats = cadanganChats; activeChatId = cadanganAktif;
@@ -1532,6 +1561,7 @@ function bersihkanTeks(t) {
     .replace(/[{}]/g, "");
 }
 function renderTutor(ikutBawah, pesanBaru) {
+  $("view-tutor").classList.toggle("chat-kosong", !tutorHistory.length);
   $("tutorLog").innerHTML = tutorHistory.map((m, i) =>
     '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
     '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" +
@@ -1584,9 +1614,12 @@ async function sendTutor(textOverride) {
 function followTutor(text) { sendTutor(text); }
 function followTutorMode(mode) { $("tutorMode").value = mode; sendTutor("Buat kuis dari materi yang barusan dibahas."); }
 function clearTutor() {
-  if (tutorHistory.length && !confirm("Hapus isi percakapan ini?")) return;
-  tutorHistory = []; activeChat().messages = tutorHistory;
-  simpanTutor(); renderTutor(); perbaruiTombolScroll();
+  if (!tutorHistory.length) return;
+  if (!confirm("Hapus isi percakapan ini?")) return;
+  const c = activeChat();
+  tutorChats = tutorChats.filter((x) => x.id !== c.id);
+  mulaiChatKosong();
+  simpanChats(); renderChatList(); renderTutor(); perbaruiTombolScroll();
 }
 function copyText(i) { navigator.clipboard && navigator.clipboard.writeText(tutorHistory[i].text); }
 function saveNote(i) {
@@ -3268,11 +3301,24 @@ function gabungData(lokal, server) {
 function terapkanDataSinkron(data) {
   menerapkanDataServer = true;
   try {
-    if (Array.isArray(data.chats) && data.chats.length) {
-      tutorChats = data.chats.filter((c) => c && Array.isArray(c.messages));
-      activeChatId = data.activeChatId || (tutorChats[0] && tutorChats[0].id) || "";
-      if (!tutorChats.some((c) => c.id === activeChatId)) activeChatId = tutorChats[0].id;
-      tutorHistory = activeChat().messages;
+    if (Array.isArray(data.chats)) {
+      // Data tetap tersinkron, tapi layar tidak diganti: chat kosong awal
+      // tetap kosong, dan percakapan yang sedang dibuka tetap yang itu.
+      const aktifSebelum = activeChatId;
+      const kosongSementara = chatBaruSementara && !chatBaruSementara.messages.length
+        && activeChatId === chatBaruSementara.id ? chatBaruSementara : null;
+      tutorChats = data.chats.filter((c) => c && Array.isArray(c.messages) && c.messages.length);
+      if (kosongSementara) {
+        chatBaruSementara = kosongSementara;
+        activeChatId = kosongSementara.id;
+        tutorHistory = kosongSementara.messages;
+      } else if (tutorChats.some((c) => c.id === aktifSebelum)) {
+        chatBaruSementara = null;
+        activeChatId = aktifSebelum;
+        tutorHistory = activeChat().messages;
+      } else {
+        mulaiChatKosong();
+      }
       simpanChats();
       terapkanChatAktif();
       renderChatList();
