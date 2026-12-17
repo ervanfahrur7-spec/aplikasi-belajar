@@ -525,6 +525,45 @@
     .composer-actions button { font-size:13.5px; padding:9px 6px; }
     .composer-actions > button.primary { padding:9px 16px; }
   }
+
+  /* ===== Akun di header + panel akun ===== */
+  .btn-akun-header { display:inline-flex; align-items:center; gap:6px; font-weight:700; }
+  .btn-akun-header .akun-foto-kecil { width:22px; height:22px; border-radius:50%; object-fit:cover; flex:none;
+    border:1.5px solid rgba(255,255,255,.8); }
+  .btn-akun-header .akun-inisial-kecil { display:inline-flex; align-items:center; justify-content:center;
+    width:22px; height:22px; border-radius:50%; flex:none; font-size:11px; font-weight:700; color:#fff;
+    background:linear-gradient(135deg,var(--aksen,#0d9488),var(--aksen2,#0891b2)); }
+  .btn-akun-header .akun-nama-pendek { max-width:76px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .akun-panel { width:min(440px,calc(100vw - 20px)); }
+  .akun-panel .akun-panel-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .akun-panel .akun-panel-head strong { flex:1; font-size:17px; }
+  .akun-panel .akun-panel-head button { border-radius:999px; padding:7px 12px; }
+  .akun-panel .akun-isi { flex-direction:column; align-items:stretch; gap:12px; }
+  .akun-panel .akun-teks { min-width:0; width:100%; flex:none; }
+  .akun-panel .akun-isi > button { width:100%; padding:12px; }
+  .akun-panel .akun-isi #btnGoogle { display:flex; justify-content:center; width:100%; }
+  .akun-panel .akun-foto { align-self:flex-start; }
+  @media (max-width:720px) {
+    .header-actions { gap:5px; }
+    .header-actions > button { padding:6px 8px; font-size:12px; }
+    .toggle button { padding:4px 7px; font-size:12px; }
+    .btn-akun-header .akun-nama-pendek { max-width:52px; }
+    /* Tombol Install muncul: Bagikan minggir dulu biar header tidak overflow. */
+    .header-actions:has(#btnInstall:not(.hidden)) > button[onclick^="shareApp"] { display:none; }
+  }
+  @media (max-width:380px) {
+    header h1 { font-size:13.5px; }
+    .header-actions > button { padding:5px 7px; font-size:11.5px; }
+    .toggle button { padding:4px 6px; font-size:11.5px; }
+  }
+  @media (max-width:340px) {
+    /* Tetap satu baris: judul disembunyikan, tombol Masuk tetap terlihat. */
+    html { scroll-padding-top:64px; }
+    header { flex-direction:row; align-items:center; gap:6px; padding:8px 10px; }
+    header h1 { display:none; }
+    .brand { flex:none; }
+    .header-actions { justify-content:flex-end; flex:1; }
+  }
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer onload="window.gisDimuat&&window.gisDimuat()" onerror="window.gisGagal&&window.gisGagal()"></script>
 </head>
@@ -538,8 +577,15 @@
       <button id="btnPolos" onclick="setTampilan('polos')">Polos</button>
       <button id="btnWarna" onclick="setTampilan('warna')">Warna</button>
     </div>
+    <button id="btnAkunHeader" class="primary btn-akun-header" onclick="togglePanelAkun(true)" aria-label="Masuk atau lihat akun">Masuk</button>
   </div>
 </header>
+<div class="impor-scrim" id="akunScrim" onclick="togglePanelAkun(false)"></div>
+<div class="impor-panel akun-panel" id="akunPanel" role="dialog" aria-label="Akun">
+  <div class="akun-panel-head"><strong>Akun</strong>
+    <button onclick="togglePanelAkun(false)" aria-label="Tutup panel akun">Tutup</button></div>
+  <div class="akun-isi" id="akunIsi"></div>
+</div>
 <nav class="main">
   <button data-view="tutor" onclick="showView('tutor')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Chat</span></button>
   <button data-view="diskusi" onclick="showView('diskusi')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Diskusi</span></button>
@@ -660,7 +706,6 @@
     <input id="fotoGaleriInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
     <div id="fotoErr" class="err"></div>
     </div>
-    <div class="card akun"><div class="akun-isi" id="akunIsi"></div></div>
     <div class="card" id="homeTarget"></div>
     <div class="card ownkey">
       <div class="row" style="align-items:center">
@@ -3126,7 +3171,32 @@ function statusAkun(teks) {
   const el = $("akunStatus");
   if (el) el.textContent = teks || "";
 }
+function togglePanelAkun(buka) {
+  const panel = $("akunPanel"), scrim = $("akunScrim");
+  if (!panel || !scrim) return;
+  panel.classList.toggle("buka", Boolean(buka));
+  scrim.classList.toggle("buka", Boolean(buka));
+  if (buka) pasangTombolGoogle();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") togglePanelAkun(false); });
+function renderTombolAkunHeader() {
+  const btn = $("btnAkunHeader");
+  if (!btn) return;
+  if (akun && akun.user) {
+    const nama = (akun.user.name || "Akun").split(" ")[0];
+    btn.innerHTML =
+      (akun.user.picture
+        ? '<img class="akun-foto-kecil" src="' + esc(akun.user.picture) + '" alt="" referrerpolicy="no-referrer">'
+        : '<span class="akun-inisial-kecil">' + esc(nama.slice(0, 1).toUpperCase()) + "</span>") +
+      '<span class="akun-nama-pendek">' + esc(nama) + "</span>";
+    btn.setAttribute("aria-label", "Akun " + (akun.user.name || ""));
+  } else {
+    btn.textContent = "Masuk";
+    btn.setAttribute("aria-label", "Masuk atau lihat akun");
+  }
+}
 function renderAkun() {
+  renderTombolAkunHeader();
   const box = $("akunIsi");
   if (!box) return;
   if (akun && akun.user) {
@@ -3198,6 +3268,7 @@ async function terimaLoginGoogle(resp) {
     tandaiKunciAkun(r);
     store.set("ab_session", akun);
     renderAkun();
+    togglePanelAkun(false);
     await sinkronSekarang();
     await unggahKunciLokalKeAkun();
     renderOwnKey();
