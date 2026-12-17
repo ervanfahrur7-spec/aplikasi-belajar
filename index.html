@@ -103,6 +103,21 @@
   @keyframes muncul { from { opacity:0; transform:translateY(6px) scale(.98); } to { opacity:1; transform:none; } }
   @keyframes gradasi { 0%,100% { background-position:0% 50%; } 50% { background-position:100% 50%; } }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+  .progress { height:12px; background:#e5e7eb; border-radius:6px; overflow:hidden; margin:8px 0; }
+  .progress > div { height:100%; background:#16a34a; transition:width .3s ease; }
+  body.warna .progress > div { background:#4f46e5; }
+  .fc-wrap { perspective:900px; margin:12px 0; }
+  .fc-card { position:relative; height:210px; cursor:pointer; transform-style:preserve-3d; transition:transform .5s ease; }
+  .fc-card.balik { transform:rotateY(180deg); }
+  .fc-side { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:18px; border:1px solid #999; border-radius:14px; background:#fff;
+    backface-visibility:hidden; -webkit-backface-visibility:hidden; font-size:19px; white-space:pre-wrap; word-wrap:break-word; }
+  .fc-side .fc-label { font-size:12px; color:#666; margin-bottom:8px; }
+  .fc-back { transform:rotateY(180deg); background:#f0fdf4; }
+  body.warna .fc-back { background:#e0e7ff; }
+  .pomo-waktu { font-size:52px; font-weight:bold; text-align:center; margin:8px 0; font-variant-numeric:tabular-nums; }
+  .pomo-fase { text-align:center; font-size:16px; }
+  #fotoPreview img { max-width:180px; border-radius:8px; display:block; margin:8px 0; }
   .err { color:#b91c1c; font-size:14px; margin:8px 0; white-space:pre-wrap; }
 </style>
 </head>
@@ -119,6 +134,8 @@
 <nav class="main">
   <button data-view="tutor" onclick="showView('tutor')">Chat tutor</button>
   <button data-view="diskusi" onclick="showView('diskusi')">Diskusi temen</button>
+  <button data-view="flashcard" onclick="showView('flashcard')">Flashcard</button>
+  <button data-view="fokus" onclick="showView('fokus')">Fokus</button>
   <button data-view="jadwal" onclick="showView('jadwal')">Jadwal</button>
   <button data-view="catatan" onclick="showView('catatan')">Catatan</button>
 </nav>
@@ -140,9 +157,12 @@
     </div>
     <div class="fitur">
       <button onclick="showView('diskusi')"><span class="judul">Diskusi temen</span><span class="isi">Ruang grup, telponan, bagi layar</span></button>
+      <button onclick="showView('flashcard')"><span class="judul">Flashcard hafalan</span><span class="isi">Kartu bolak-balik buat menghafal</span></button>
+      <button onclick="showView('fokus')"><span class="judul">Mode fokus</span><span class="isi">Timer Pomodoro + target harian</span></button>
       <button onclick="showView('jadwal')"><span class="judul">Jadwal belajar</span><span class="isi">Atur waktu dan pengingat</span></button>
       <button onclick="showView('catatan')"><span class="judul">Catatan</span><span class="isi">Simpan jawaban penting</span></button>
     </div>
+    <div class="card" id="homeTarget"></div>
     <div class="card">
       <div class="row" style="align-items:center">
         <div><strong>Kunci AI sendiri</strong><div class="muted" id="ownKeyStatus"></div></div>
@@ -183,10 +203,14 @@
     </div>
     <div id="tutorLog" class="chatlog"></div>
     <div class="row" id="tutorFollow" style="margin-bottom:8px"></div>
+    <div id="fotoPreview"></div>
     <div class="composer">
       <textarea id="tutorInput" rows="2" placeholder="Tulis pertanyaan atau materi yang mau dipelajari..."></textarea>
+      <button id="btnFotoSoal" onclick="pickFotoSoal()" title="Foto soal, dibaca Tutor AI">Foto soal</button>
       <button class="primary" onclick="sendTutor()">Kirim</button>
     </div>
+    <input id="fotoSoalInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
+    <div id="fotoErr" class="err"></div>
     <p class="muted">Contoh: "Jelaskan fotosintesis", "Soal: 3x + 5 = 20, berapa x?", "Rangkum teks ini: ..."</p>
     <button onclick="clearTutor()">Hapus obrolan</button>
   </section>
@@ -279,6 +303,66 @@
     </div>
   </section>
 
+  <!-- FLASHCARD -->
+  <section id="view-flashcard" class="hidden">
+    <h2>Flashcard hafalan</h2>
+    <p class="muted">Set flashcard tersimpan di perangkat ini saja. Tap kartu buat membalik.</p>
+    <div id="fcStudy"></div>
+    <div class="card">
+      <h3>Buat set sendiri</h3>
+      <label>Nama set</label><input id="fcSetName" placeholder="Mis. Kosakata Inggris bab 2">
+      <label>Sisi depan (pertanyaan/istilah)</label><input id="fcDepan" placeholder="Mis. Ibu kota Jepang">
+      <label>Sisi belakang (jawaban)</label><input id="fcBelakang" placeholder="Mis. Tokyo">
+      <p class="row">
+        <button onclick="fcAddDraft()">Tambah kartu</button>
+        <button class="primary" onclick="fcSaveDraft()">Simpan set</button>
+      </p>
+      <div id="fcDraftList"></div>
+    </div>
+    <div class="card">
+      <h3>Dibuatkan Tutor AI</h3>
+      <label>Materi / topik</label>
+      <textarea id="fcTopic" rows="3" placeholder="Mis. Rumus-rumus bangun datar, atau tempel materi di sini"></textarea>
+      <div class="row">
+        <div><label>Pelajaran</label>
+          <select id="fcSubject">
+            <option>Umum</option><option>Matematika</option><option>Bahasa Indonesia</option>
+            <option>Bahasa Inggris</option><option>IPA</option><option>IPS</option>
+            <option>Fisika</option><option>Kimia</option><option>Biologi</option>
+            <option>Sejarah</option><option>Informatika</option>
+          </select></div>
+        <div><label>Jumlah kartu</label>
+          <select id="fcCount"><option>5</option><option selected>8</option><option>10</option><option>15</option></select></div>
+      </div>
+      <p><button class="primary" id="btnFcAI" onclick="fcBuatAI()">Buatkan flashcard</button></p>
+      <div id="fcErr" class="err"></div>
+    </div>
+    <h3>Set flashcard saya</h3>
+    <div id="fcSetList"></div>
+  </section>
+
+  <!-- FOKUS: target harian + pomodoro -->
+  <section id="view-fokus" class="hidden">
+    <h2>Mode fokus</h2>
+    <div class="card" id="targetCard"></div>
+    <div class="card">
+      <h3>Timer Pomodoro</h3>
+      <p class="muted">Fokus belajar, lalu istirahat 5 menit. Sesi fokus yang selesai otomatis menambah menit belajar hari ini.</p>
+      <label>Durasi fokus</label>
+      <select id="pomoDurasi" onchange="pomoSetDurasi()">
+        <option value="15">15 menit</option>
+        <option value="25" selected>25 menit</option>
+        <option value="45">45 menit</option>
+      </select>
+      <div class="pomo-fase" id="pomoFase">Siap fokus</div>
+      <div class="pomo-waktu" id="pomoWaktu">25:00</div>
+      <p class="row">
+        <button class="primary" id="btnPomo" onclick="pomoToggle()">Mulai fokus</button>
+        <button onclick="pomoReset()">Reset</button>
+      </p>
+    </div>
+  </section>
+
   <!-- JADWAL -->
   <section id="view-jadwal" class="hidden">
     <h2>Jadwal belajar</h2>
@@ -350,7 +434,7 @@ function deleteOwnKey() {
 
 async function api(action, data) {
   const payload = Object.assign({ action }, data || {});
-  if (["tutor", "sendMessage", "createQuiz"].includes(action) && ownGroqKey())
+  if (["tutor", "sendMessage", "createQuiz", "fotoSoal", "buatFlashcard"].includes(action) && ownGroqKey())
     payload.groqKey = ownGroqKey();
   const res = await fetch("/api/app", {
     method: "POST",
@@ -372,10 +456,13 @@ function setTampilan(mode) {
 setTampilan(store.get("ab_tampilan", "polos"));
 
 function showView(view) {
-  ["tutor", "diskusi", "jadwal", "catatan"].forEach((v) =>
+  ["tutor", "diskusi", "flashcard", "fokus", "jadwal", "catatan"].forEach((v) =>
     $("view-" + v).classList.toggle("hidden", v !== view));
   document.querySelectorAll("nav.main button").forEach((b) =>
     b.classList.toggle("aktif", b.dataset.view === view));
+  if (view === "flashcard") renderFlashcards();
+  if (view === "fokus") renderTarget();
+  if (view === "tutor") renderTarget();
   if (view === "jadwal") renderSchedules();
   if (view === "catatan") renderNotes();
   if (view === "diskusi") renderMyRooms();
@@ -825,12 +912,13 @@ function renderQuiz() {
 
   if (!quiz || quiz.phase === "finished") {
     // jangan render ulang form tiap polling, nanti tulisan soal yang lagi diketik hilang
-    const formKey = JSON.stringify([quiz && quiz.id, quizErr, quizForm.source, quizForm.mode,
+    const formKey = JSON.stringify([quiz && quiz.id, quizErr, roomState.quizRank, quizForm.source, quizForm.mode,
       quizForm.timerSec, quizForm.count,
       quizForm.questions.map((q) => q.text + "|" + q.correct + "|" + q.options.join("|"))]);
     if (wrap.dataset.formKey === formKey && wrap.innerHTML) return;
     wrap.dataset.formKey = formKey;
     if (quiz && quiz.phase === "finished") html += podiumHtml(quiz);
+    html += quizRankHtml();
     html += quizFormHtml(room);
     wrap.innerHTML = html;
     return;
@@ -1457,6 +1545,346 @@ window.addEventListener("beforeunload", () => {
       { type: "application/json" }));
   }
 });
+
+
+// ---------- papan peringkat kuis ruang ----------
+function quizRankHtml() {
+  const rows = (roomState && roomState.quizRank) || [];
+  if (!rows.length)
+    return "<h3>Papan peringkat ruang</h3><p class='muted'>Belum ada skor tersimpan. Selesaikan kuis grup, skornya masuk sini.</p>";
+  return "<h3>Papan peringkat ruang</h3>" +
+    '<table class="skor"><tr><th>Peringkat</th><th>Nama</th><th>Total poin</th><th>Kuis diikuti</th></tr>' +
+    rows.map((r) =>
+      "<tr><td>" + r.rank + "</td><td>" + esc(r.name) + (r.pid === cur.pid ? " (kamu)" : "") +
+      "</td><td>" + r.total + "</td><td>" + r.quizzes + "</td></tr>").join("") + "</table>";
+}
+
+// ---------- foto soal ----------
+function pickFotoSoal() { $("fotoErr").textContent = ""; $("fotoSoalInput").click(); }
+async function onFotoSoal(input) {
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    $("fotoErr").textContent = "File itu bukan gambar. Pilih foto soal (JPG/PNG) ya.";
+    return;
+  }
+  $("btnFotoSoal").disabled = true;
+  try {
+    const dataUrl = await resizeImage(file, 1280);
+    $("fotoPreview").innerHTML = '<img alt="Foto soal" src="' + dataUrl + '">';
+    const note = $("tutorInput").value.trim();
+    $("tutorInput").value = "";
+    tutorHistory.push({ role: "user", text: "[Foto soal]" + (note ? " " + note : "") });
+    renderTutor();
+    const r = await api("fotoSoal", {
+      subject: $("tutorSubject").value, level: $("tutorLevel").value,
+      note, image: dataUrl,
+    });
+    tutorHistory.push({ role: "assistant", text: r.reply });
+  } catch (e) {
+    $("fotoErr").textContent = "Foto soal gagal: " + e.message;
+    tutorHistory.push({ role: "assistant", text: "Maaf, foto soalnya belum bisa kubaca: " + e.message });
+  }
+  $("btnFotoSoal").disabled = false;
+  tutorHistory = tutorHistory.slice(-60);
+  store.set("ab_tutor_history", tutorHistory);
+  renderTutor();
+}
+// Kecilkan gambar di browser (maks sisi terpanjang maxPx, JPEG) biar kiriman tidak kegedean.
+function resizeImage(file, maxPx) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Gambar tidak bisa dibuka. Coba foto/upload gambar lain.")); };
+    img.src = url;
+  });
+}
+
+// ---------- flashcard hafalan ----------
+let fcDraft = [];
+let fcStudy = null; // { setId, index, flipped }
+function fcSets() { return store.get("ab_flashcards", []); }
+function fcSaveSets(sets) { store.set("ab_flashcards", sets); }
+function fcAddDraft() {
+  const depan = $("fcDepan").value.trim(), belakang = $("fcBelakang").value.trim();
+  if (!depan || !belakang) { alert("Isi sisi depan dan belakang kartunya dulu."); return; }
+  fcDraft.push({ depan, belakang });
+  $("fcDepan").value = ""; $("fcBelakang").value = ""; $("fcDepan").focus();
+  renderFlashcards();
+}
+function fcRemoveDraft(i) { fcDraft.splice(i, 1); renderFlashcards(); }
+function fcSaveDraft() {
+  if (!fcDraft.length) { alert("Tambah minimal 1 kartu dulu."); return; }
+  const sets = fcSets();
+  sets.unshift({
+    id: Date.now(),
+    name: $("fcSetName").value.trim() || "Set flashcard",
+    cards: fcDraft.slice(),
+    known: fcDraft.map(() => false),
+  });
+  fcSaveSets(sets);
+  fcDraft = []; $("fcSetName").value = "";
+  renderFlashcards();
+  alert("Set flashcard tersimpan.");
+}
+async function fcBuatAI() {
+  const topic = $("fcTopic").value.trim();
+  if (!topic) { $("fcErr").textContent = "Tulis dulu materi atau topiknya."; return; }
+  $("fcErr").textContent = "";
+  $("btnFcAI").disabled = true;
+  $("btnFcAI").textContent = "Tutor AI lagi membuat...";
+  try {
+    const r = await api("buatFlashcard", {
+      subject: $("fcSubject").value, level: $("tutorLevel").value,
+      topic, count: Number($("fcCount").value),
+    });
+    const sets = fcSets();
+    sets.unshift({
+      id: Date.now(),
+      name: topic.slice(0, 60),
+      cards: r.cards,
+      known: r.cards.map(() => false),
+    });
+    fcSaveSets(sets);
+    renderFlashcards();
+    fcStartStudy(sets[0].id);
+  } catch (e) {
+    $("fcErr").textContent = "Gagal membuat flashcard: " + e.message;
+  }
+  $("btnFcAI").disabled = false;
+  $("btnFcAI").textContent = "Buatkan flashcard";
+}
+function fcDeleteSet(id) {
+  if (!confirm("Hapus set flashcard ini?")) return;
+  fcSaveSets(fcSets().filter((x) => x.id !== id));
+  if (fcStudy && fcStudy.setId === id) fcStudy = null;
+  renderFlashcards();
+}
+function fcStartStudy(id) { fcStudy = { setId: id, index: 0, flipped: false }; renderFlashcards(); window.scrollTo(0, 0); }
+function fcFlip() { if (fcStudy) { fcStudy.flipped = !fcStudy.flipped; renderFlashcards(); } }
+function fcMark(known) {
+  const sets = fcSets();
+  const set = sets.find((x) => x.id === fcStudy.setId);
+  if (!set) return;
+  set.known[fcStudy.index] = known;
+  fcSaveSets(sets);
+  if (fcStudy.index + 1 < set.cards.length) { fcStudy.index++; fcStudy.flipped = false; }
+  else { fcStudy.flipped = false; alert("Kartu terakhir selesai. Hafal " +
+    set.known.filter(Boolean).length + " dari " + set.cards.length + " kartu."); }
+  renderFlashcards();
+}
+function fcNav(delta) {
+  const set = fcSets().find((x) => x.id === fcStudy.setId);
+  if (!set) return;
+  fcStudy.index = Math.min(set.cards.length - 1, Math.max(0, fcStudy.index + delta));
+  fcStudy.flipped = false;
+  renderFlashcards();
+}
+function renderFlashcards() {
+  const sets = fcSets();
+  // area belajar
+  const study = $("fcStudy");
+  const set = fcStudy && sets.find((x) => x.id === fcStudy.setId);
+  if (set) {
+    const card = set.cards[fcStudy.index];
+    const hafal = set.known.filter(Boolean).length;
+    study.innerHTML =
+      '<div class="card"><strong>' + esc(set.name) + '</strong>' +
+      '<div class="muted">Kartu ' + (fcStudy.index + 1) + " dari " + set.cards.length +
+      " - sudah hafal " + hafal + " kartu</div>" +
+      '<div class="progress"><div style="width:' + Math.round(hafal / set.cards.length * 100) + '%"></div></div>' +
+      '<div class="fc-wrap"><div class="fc-card' + (fcStudy.flipped ? " balik" : "") + '" onclick="fcFlip()">' +
+      '<div class="fc-side"><span class="fc-label">DEPAN - tap buat lihat jawaban</span>' + esc(card.depan) + "</div>" +
+      '<div class="fc-side fc-back"><span class="fc-label">BELAKANG</span>' + esc(card.belakang) + "</div>" +
+      "</div></div>" +
+      '<p class="row"><button onclick="fcNav(-1)">Sebelumnya</button>' +
+      '<button onclick="fcMark(false)">Belum hafal</button>' +
+      '<button class="primary" onclick="fcMark(true)">Sudah hafal</button>' +
+      '<button onclick="fcNav(1)">Berikutnya</button></p>' +
+      '<button onclick="fcStudy=null;renderFlashcards()">Tutup mode belajar</button></div>';
+  } else study.innerHTML = "";
+  // draft kartu manual
+  $("fcDraftList").innerHTML = fcDraft.length
+    ? "<h3>Kartu di set ini (" + fcDraft.length + ")</h3>" + fcDraft.map((c, i) =>
+        '<div class="member"><span>' + esc(c.depan) + " - " + esc(c.belakang) + "</span>" +
+        '<button onclick="fcRemoveDraft(' + i + ')">Hapus</button></div>').join("")
+    : '<p class="muted">Belum ada kartu. Isi depan/belakang lalu tap Tambah kartu.</p>';
+  // daftar set
+  $("fcSetList").innerHTML = sets.length
+    ? sets.map((x) =>
+        '<div class="card"><strong>' + esc(x.name) + '</strong>' +
+        '<div class="muted">' + x.cards.length + " kartu - hafal " +
+        x.known.filter(Boolean).length + '</div>' +
+        '<p class="row"><button class="primary" onclick="fcStartStudy(' + x.id + ')">Belajar</button>' +
+        '<button onclick="fcDeleteSet(' + x.id + ')">Hapus set</button></p></div>').join("")
+    : '<p class="muted">Belum ada set flashcard. Buat sendiri atau minta dibuatkan Tutor AI di atas.</p>';
+}
+
+// ---------- target belajar harian + streak ----------
+function dayKey(d) {
+  const x = d || new Date();
+  return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" +
+    String(x.getDate()).padStart(2, "0");
+}
+function studyData() {
+  return store.get("ab_belajar", { target: 30, days: {}, sessionStart: null });
+}
+function saveStudyData(d) { store.set("ab_belajar", d); }
+function addStudyMinutes(minutes) {
+  if (!(minutes > 0)) return;
+  const d = studyData();
+  const k = dayKey();
+  d.days[k] = Math.round(((d.days[k] || 0) + minutes) * 10) / 10;
+  saveStudyData(d);
+  renderTarget();
+}
+function studyStreak(d) {
+  let streak = 0;
+  const cursor = new Date();
+  // hari ini belum mencapai target tidak memutus streak kemarin
+  if ((d.days[dayKey(cursor)] || 0) < d.target) cursor.setDate(cursor.getDate() - 1);
+  while ((d.days[dayKey(cursor)] || 0) >= d.target) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+function fmtMenit(m) { return (Math.round(m * 10) / 10).toString().replace(".", ","); }
+function targetHtml(ringkas) {
+  const d = studyData();
+  const hariIni = d.days[dayKey()] || 0;
+  const persen = Math.min(100, Math.round(hariIni / Math.max(1, d.target) * 100));
+  const streak = studyStreak(d);
+  let html = "<strong>Target belajar hari ini</strong>" +
+    '<div class="progress"><div style="width:' + persen + '%"></div></div>' +
+    "<div>" + fmtMenit(hariIni) + " dari " + d.target + " menit (" + persen + "%)" +
+    (hariIni >= d.target ? " - target tercapai!" : "") + "</div>" +
+    '<div class="muted">Streak: ' + streak + " hari beruntun mencapai target</div>";
+  if (d.sessionStart)
+    html += '<div class="muted">Sesi belajar berjalan: <span id="sessionElapsed">0:00</span></div>';
+  if (ringkas) {
+    html += '<p><button onclick="showView(\'fokus\')">Buka mode fokus</button></p>';
+  } else {
+    html += '<label>Target menit per hari</label>' +
+      '<div class="row"><input id="targetInput" type="number" min="5" max="600" value="' + d.target + '">' +
+      '<button onclick="saveTarget()">Simpan target</button></div>' +
+      '<p><button class="primary" onclick="toggleStudySession()">' +
+      (d.sessionStart ? "Selesai sesi belajar" : "Mulai sesi belajar") + "</button></p>" +
+      '<p class="muted">Menit belajar juga bertambah otomatis dari sesi Pomodoro yang selesai.</p>';
+  }
+  return html;
+}
+function renderTarget() {
+  const home = $("homeTarget"), card = $("targetCard");
+  if (home) home.innerHTML = targetHtml(true);
+  if (card) card.innerHTML = targetHtml(false);
+  updateSessionElapsed();
+}
+function saveTarget() {
+  const v = Math.min(600, Math.max(5, Number($("targetInput").value) || 30));
+  const d = studyData();
+  d.target = v;
+  saveStudyData(d);
+  renderTarget();
+}
+function toggleStudySession() {
+  const d = studyData();
+  if (d.sessionStart) {
+    const menit = (Date.now() - d.sessionStart) / 60000;
+    d.sessionStart = null;
+    saveStudyData(d);
+    addStudyMinutes(menit);
+    alert("Sesi selesai, " + fmtMenit(menit) + " menit ditambahkan ke belajar hari ini.");
+  } else {
+    d.sessionStart = Date.now();
+    saveStudyData(d);
+    renderTarget();
+  }
+}
+function updateSessionElapsed() {
+  const el = $("sessionElapsed");
+  if (!el) return;
+  const d = studyData();
+  if (!d.sessionStart) return;
+  const sec = Math.floor((Date.now() - d.sessionStart) / 1000);
+  el.textContent = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+setInterval(updateSessionElapsed, 1000);
+
+// ---------- pomodoro ----------
+let pomo = { fase: "fokus", totalSec: 25 * 60, leftSec: 25 * 60, running: false, timer: null };
+function pomoRender() {
+  const mm = String(Math.floor(pomo.leftSec / 60)).padStart(2, "0");
+  const ss = String(pomo.leftSec % 60).padStart(2, "0");
+  $("pomoWaktu").textContent = mm + ":" + ss;
+  $("pomoFase").textContent = pomo.fase === "fokus"
+    ? (pomo.running ? "Lagi fokus belajar" : "Siap fokus")
+    : (pomo.running ? "Istirahat dulu" : "Waktunya istirahat");
+  $("btnPomo").textContent = pomo.running ? "Jeda"
+    : pomo.leftSec < pomo.totalSec ? "Lanjut"
+    : pomo.fase === "fokus" ? "Mulai fokus" : "Mulai istirahat";
+}
+function pomoSetDurasi() {
+  if (pomo.running) return;
+  pomo.fase = "fokus";
+  pomo.totalSec = pomo.leftSec = Number($("pomoDurasi").value) * 60;
+  pomoRender();
+}
+function pomoToggle() {
+  if (pomo.running) {
+    pomo.running = false;
+    clearInterval(pomo.timer);
+    pomoRender();
+    return;
+  }
+  pomo.running = true;
+  beep(660, 0.12);
+  clearInterval(pomo.timer);
+  pomo.timer = setInterval(pomoTick, 1000);
+  pomoRender();
+}
+function pomoTick() {
+  pomo.leftSec--;
+  if (pomo.leftSec > 0) { pomoRender(); return; }
+  clearInterval(pomo.timer);
+  pomo.running = false;
+  beep(880, 0.25);
+  setTimeout(() => beep(880, 0.25), 350);
+  setTimeout(() => beep(1174, 0.4), 700);
+  if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+  if (pomo.fase === "fokus") {
+    addStudyMinutes(pomo.totalSec / 60);
+    pomo.fase = "istirahat";
+    pomo.totalSec = pomo.leftSec = 5 * 60;
+    pomoRender();
+    alert("Sesi fokus selesai! Menit belajar hari ini bertambah. Istirahat 5 menit ya, tap Mulai istirahat.");
+  } else {
+    pomo.fase = "fokus";
+    pomo.totalSec = pomo.leftSec = Number($("pomoDurasi").value) * 60;
+    pomoRender();
+    alert("Istirahat selesai. Siap fokus lagi?");
+  }
+}
+function pomoReset() {
+  clearInterval(pomo.timer);
+  pomo.running = false;
+  pomo.fase = "fokus";
+  pomo.totalSec = pomo.leftSec = Number($("pomoDurasi").value) * 60;
+  pomoRender();
+}
+
+renderTarget();
+pomoRender();
 
 function isiContoh(teks) { const el = $("tutorInput"); el.value = teks; el.focus(); }
 (function heroHarian() {
