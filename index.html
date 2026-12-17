@@ -646,6 +646,19 @@
     .brand { flex:none; }
     .header-actions { justify-content:flex-end; flex:1; }
   }
+  /* ===== Kartu unduh APK ===== */
+  .apk-card { display:flex; align-items:center; gap:12px; }
+  .apk-card img { width:52px; height:52px; border-radius:16px; flex:none; object-fit:cover;
+    box-shadow:0 4px 14px rgba(12,74,80,.28); }
+  .apk-card .apk-teks { flex:1; min-width:0; text-align:left; }
+  .apk-card strong { display:block; font-size:15px; }
+  .apk-card small { display:block; color:var(--teks2); font-size:12px; margin-top:1px; }
+  .apk-card p { margin:4px 0 0; color:var(--teks2); font-size:12px; }
+  .apk-unduh { flex:none; text-decoration:none; color:#fff; font-weight:700; font-size:14px;
+    padding:11px 16px; border-radius:999px; background:linear-gradient(135deg,#0d9488,#0891b2);
+    box-shadow:0 4px 14px rgba(13,148,136,.4); transition:transform .12s; }
+  .apk-unduh:active { transform:scale(.95); }
+  @media (max-width:480px) { .apk-card { flex-wrap:wrap; } .apk-unduh { width:100%; text-align:center; } }
   /* ===== Pengaturan + Plugin ===== */
   .pengaturan { width:100%; margin-top:14px; padding-top:12px; border-top:1px solid var(--garis); text-align:left; }
   .pengaturan h3 { margin:0 0 4px; font-size:16px; }
@@ -857,6 +870,15 @@
     <div id="fotoErr" class="err"></div>
     </div>
     <div class="card" id="homeTarget"></div>
+    <div class="card apk-card">
+      <img src="/icons/logo-xuexi.png" alt="Logo Xuexi 学">
+      <div class="apk-teks">
+        <strong>Install aplikasi Android</strong>
+        <small>Xuexi 学 versi 1.6 · sekitar 83 KB</small>
+        <p>Setelah unduh, tap file-nya lalu izinkan install dari sumber ini bila diminta.</p>
+      </div>
+      <a class="apk-unduh" href="/Xuexi.apk" download>Unduh APK</a>
+    </div>
     <div class="card ownkey">
       <div class="row" style="align-items:center">
         <div><strong>Otak AI &amp; kunci sendiri</strong><div class="muted" id="ownKeyStatus"></div></div>
@@ -4394,6 +4416,12 @@ function pengaturanHtml() {
       '<label class="saklar"><input type="checkbox" ' + (d.plugin[p.id] ? "checked" : "") +
       ' onchange="setPlugin(\'' + p.id + '\', this.checked); renderAkun()" aria-label="Aktifkan ' + esc(p.nama) + '"><i></i></label></div>';
   });
+  h += '<h4>Install aplikasi Android</h4>' +
+    '<div class="apk-card" style="padding:4px 0 8px">' +
+    '<img src="/icons/logo-xuexi.png" alt="Logo Xuexi 学" style="width:44px;height:44px;border-radius:13px">' +
+    '<div class="apk-teks"><strong>Xuexi 学 versi 1.6 · sekitar 83 KB</strong>' +
+    '<p>Setelah unduh, tap file-nya lalu izinkan install dari sumber ini bila diminta.</p></div>' +
+    '<a class="apk-unduh" href="/Xuexi.apk" download>Unduh APK</a></div>';
   h += bantuanHtml();
   h += '</div>';
   return h;
@@ -5081,6 +5109,10 @@ const KAMUS_EN = {
   "Buka menu Diskusi, buat ruang baru, lalu bagikan kode undangan 6 karakternya ke teman. Teman tinggal memasukkan kode itu untuk gabung, bisa chat, telponan, dan kuis bareng.": "Open the Discuss menu, create a new room, then share its 6-character invite code with friends. They just enter the code to join, and you can chat, call, and take quizzes together.",
   "Data saya hilang, bagaimana?": "My data is gone, what happened?",
   "Kalau belum masuk, data tersimpan di browser atau APK perangkat ini saja, jadi bisa hilang kalau data aplikasi dibersihkan. Masuk dengan Google supaya data tersinkron dan aman di perangkat lain.": "If you are not signed in, data is stored only in this device's browser or APK, so it can be lost if app data is cleared. Sign in with Google so your data syncs and stays safe on other devices.",
+  "Install aplikasi Android": "Install the Android app",
+  "Xuexi 学 versi 1.6 · sekitar 83 KB": "Xuexi 学 version 1.6 · about 83 KB",
+  "Unduh APK": "Download APK",
+  "Setelah unduh, tap file-nya lalu izinkan install dari sumber ini bila diminta.": "After downloading, tap the file and allow installs from this source if asked.",
 };
 const KAMUS_ZH = {
   "Bagikan": "分享", "Polos": "简洁", "Warna": "彩色", "Masuk": "登录",
@@ -5231,13 +5263,17 @@ const KAMUS_ZH = {
   "Buka menu Diskusi, buat ruang baru, lalu bagikan kode undangan 6 karakternya ke teman. Teman tinggal memasukkan kode itu untuk gabung, bisa chat, telponan, dan kuis bareng.": "打开讨论菜单，创建新房间，然后把 6 位邀请码分享给朋友。朋友输入邀请码即可加入，可以聊天、通话和一起答题。",
   "Data saya hilang, bagaimana?": "我的数据不见了，怎么办？",
   "Kalau belum masuk, data tersimpan di browser atau APK perangkat ini saja, jadi bisa hilang kalau data aplikasi dibersihkan. Masuk dengan Google supaya data tersinkron dan aman di perangkat lain.": "如果未登录，数据仅保存在此设备的浏览器或 APK 中，清除应用数据时可能会丢失。使用 Google 登录可让数据同步，并在其他设备上安全保存。",
+  "Install aplikasi Android": "安装 Android 应用",
+  "Xuexi 学 versi 1.6 · sekitar 83 KB": "Xuexi 学 1.6 版 · 约 83 KB",
+  "Unduh APK": "下载 APK",
+  "Setelah unduh, tap file-nya lalu izinkan install dari sumber ini bila diminta.": "下载后点击文件，如有提示请允许从此来源安装。",
 };
 const teksAsli = new WeakMap();
 let bahasaObserver = null, bahasaTimer = null;
 function terjemahkanNode(root) {
   const kamus = bahasaApp() === "en" ? KAMUS_EN : bahasaApp() === "zh" ? KAMUS_ZH : null;
   const elemen = root.querySelectorAll(
-    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .pengaturan strong, .bantuan summary, .bantuan p, .plugin-kartu small, #view-plugin p");
+    "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .pengaturan strong, .bantuan summary, .bantuan p, .plugin-kartu small, #view-plugin p, .apk-card strong, .apk-card small, .apk-card p, .apk-card a");
   const proses = (node) => {
     if (!teksAsli.has(node)) teksAsli.set(node, node.nodeValue);
     const asli = teksAsli.get(node);
