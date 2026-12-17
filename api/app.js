@@ -201,11 +201,11 @@ async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken, deep) {
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
       body: JSON.stringify({
         model,
-        temperature: 0.6,
+        temperature: deep ? 0.5 : 0.6,
         // Berpikir mendalam: reasoning penuh + ruang jawaban lebih besar.
         // Mode biasa: reasoning ringan biar cepat dan hemat kuota.
         reasoning_effort: deep ? "high" : "low",
-        max_tokens: deep ? 4096 : 2048,
+        max_tokens: deep ? 6144 : 2048,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -236,11 +236,11 @@ async function askGemini(systemPrompt, parts, ownKey, sessionToken, deep) {
     encodeURIComponent(model) + ":generateContent";
   const buatBody = (pakaiThinking) => {
     const generationConfig = {
-      temperature: 0.6,
-      maxOutputTokens: deep ? 8192 : 4096,
+      temperature: deep ? 0.5 : 0.6,
+      maxOutputTokens: deep ? 12288 : 4096,
     };
     // Berpikir mendalam: thinking budget besar bila model/API mendukungnya.
-    if (deep && pakaiThinking) generationConfig.thinkingConfig = { thinkingBudget: 16384 };
+    if (deep && pakaiThinking) generationConfig.thinkingConfig = { thinkingBudget: 24576 };
     return JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: "user", parts }],
@@ -400,14 +400,34 @@ const LEVEL_PROMPT = {
   Kuliah: "Boleh memakai istilah teknis dan pembahasan yang lebih dalam, tetap runtut dan tunjukkan alasan di balik tiap langkah.",
 };
 
-function tutorSystem(subject, level, mode) {
-  return "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
+// Bahasa jawaban mengikuti pilihan bahasa aplikasi (payload.bahasa dari frontend).
+const bahasaJawaban = (body) =>
+  body && body.bahasa === "en" ? "en" : body && body.bahasa === "zh" ? "zh" : "id";
+const BAHASA_PROMPT = {
+  id: " Jawab dalam Bahasa Indonesia yang jelas dan ramah.",
+  en: " Answer in clear, friendly English, even if the student writes in Indonesian.",
+  zh: " 请用简体中文清楚、友好地回答，即使学生用印尼语提问。",
+};
+const STRUKTUR_PROMPT =
+  " Susun jawaban terstruktur: mulai dari inti jawaban atau konsep kuncinya dalam 1-2 kalimat, " +
+  "lalu langkah-langkah bernomor yang jelas beserta alasan tiap langkah, beri satu contoh konkret, " +
+  "sebutkan kesalahan umum yang sering terjadi bila relevan, dan akhiri dengan rangkuman singkat. " +
+  "Untuk soal hitungan, tunjukkan substitusi angkanya dan periksa kembali hasil akhir sebelum menjawab. " +
+  "Sesuaikan panjang jawaban dengan sulitnya pertanyaan: pertanyaan mudah dijawab singkat, jangan bertele-tele.";
+const DEEP_PROMPT =
+  " Mode berpikir mendalam aktif: analisis soal dari beberapa sudut pandang sebelum menjawab, " +
+  "pertimbangkan cara alternatif dan pilih yang paling mudah dipahami siswa, jelaskan kenapa cara itu bekerja, " +
+  "verifikasi jawaban akhir dengan cara lain (misalnya substitusi balik atau perkiraan kasar), " +
+  "dan tutup dengan satu soal latihan serupa yang lebih ringan plus petunjuknya (tanpa jawaban) agar siswa mencoba sendiri.";
+
+function tutorSystem(subject, level, mode, body) {
+  return "Kamu tutor belajar untuk siswa tingkat " + level +
     ", pelajaran " + subject + ". " + (LEVEL_PROMPT[level] || LEVEL_PROMPT.SMA) +
-    " Jawab jelas, ramah, dan tidak bertele-tele; sesuaikan panjang jawaban dengan sulitnya pertanyaan. " +
-    "Kalau siswa bilang belum paham, jangan mengulang penjelasan yang sama: pakai contoh atau cara pandang yang berbeda, lebih sederhana, lalu cek lagi. " +
+    BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT +
+    " Kalau siswa bilang belum paham, jangan mengulang penjelasan yang sama: pakai contoh atau cara pandang yang berbeda, lebih sederhana, lalu cek lagi. " +
     "Sesekali saja (tidak setiap pesan, kira-kira setelah penjelasan materi yang penting) akhiri dengan satu pertanyaan cek singkat untuk memastikan siswa paham. " +
     "Kalau pertanyaan siswa kurang jelas, tanyakan klarifikasi singkat daripada mengarang. " +
-    MODE_PROMPT[mode];
+    MODE_PROMPT[mode] + (aiDeep(body) ? DEEP_PROMPT : "");
 }
 
 // ---------- kuis ----------
@@ -864,7 +884,7 @@ async function handle(body) {
     const histText = history
       .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") + clean(h.text, 1500))
       .join("\n");
-    const system = tutorSystem(subject, level, mode) + PLAIN;
+    const system = tutorSystem(subject, level, mode, body) + PLAIN;
     const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
     const hasil = await askAI(system, user, body);
@@ -876,12 +896,13 @@ async function handle(body) {
     const level = clean(body.level, 30) || "SMA";
     const note = clean(body.note, 1000);
     const system =
-      "Kamu tutor belajar berbahasa Indonesia untuk siswa tingkat " + level +
+      "Kamu tutor belajar untuk siswa tingkat " + level +
       ", pelajaran " + subject + ". Baca soal pada gambar, tulis ulang bunyi soalnya secara singkat, " +
       "lalu jawab langkah demi langkah dengan penjelasan alasannya sampai jawaban akhir. " +
       "Kalau gambar buram atau soalnya tidak terbaca, katakan terus terang bagian mana yang tidak terbaca " +
       "dan minta foto yang lebih jelas, jangan mengarang soal. " +
-      (LEVEL_PROMPT[level] || "") + PLAIN;
+      (LEVEL_PROMPT[level] || "") + BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT +
+      (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN;
     const user = note
       ? "Ini foto soalku. Catatan tambahan: " + note
       : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
@@ -1019,11 +1040,12 @@ async function handle(body) {
         .map((m) => m.senderName + ": " + m.text)
         .join("\n");
       const system =
-        "Kamu Tutor AI di grup diskusi belajar berbahasa Indonesia. Pelajaran grup: " + room.subject +
+        "Kamu Tutor AI di grup diskusi belajar. Pelajaran grup: " + room.subject +
         ". Materi/tugas yang dibahas: " + (room.task || "-") +
         ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup. " +
         "Bimbing langkah demi langkah, jangan langsung kasih jawaban akhir untuk soal PR; cek pemahaman anggota dengan satu pertanyaan singkat bila cocok. " +
-        "Kalau ada yang belum paham, jelaskan ulang dengan contoh yang berbeda." + PLAIN;
+        "Kalau ada yang belum paham, jelaskan ulang dengan contoh yang berbeda." +
+        BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT + (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN;
       const hasil = await askAI(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body);
       const reply = cleanReply(hasil.text) + hasil.note;
       tutorMsg = await appendMessage(code, {
