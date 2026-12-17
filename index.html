@@ -541,11 +541,11 @@
     overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
     transform:translateY(calc(100% + 24px)); visibility:hidden;
     transition:transform .32s cubic-bezier(.32,.72,.24,1), opacity .25s ease, visibility 0s linear .32s; }
-  .akun-panel.buka { transform:translateY(0); visibility:visible; transition-delay:0s; }
+  .akun-panel.buka { transform:translateY(0); visibility:visible; opacity:1; pointer-events:auto; transition-delay:0s; }
   @media (min-width:721px) {
     .akun-panel { left:50%; right:auto; width:min(440px,calc(100vw - 20px)); margin:0;
       bottom:auto; top:50%; transform:translate(-50%,-42%) scale(.98); }
-    .akun-panel.buka { transform:translate(-50%,-50%) scale(1); }
+    .akun-panel.buka { transform:translate(-50%,-50%) scale(1); opacity:1; pointer-events:auto; }
   }
   .akun-panel .akun-isi { min-height:120px; }
   .akun-panel .akun-panel-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
