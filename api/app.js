@@ -688,6 +688,10 @@ async function loginGoogle(body) {
   if (info.aud !== clientId || !issOk || !emailOk || !info.sub ||
       !(Number(info.exp) * 1000 > now()))
     throw { status: 401, message: "Login Google tidak valid atau sudah kedaluwarsa. Coba masuk lagi." };
+  return finishGoogleLogin(info);
+}
+
+async function finishGoogleLogin(info) {
   const existing = await storeGet(userKey(info.sub));
   const user = {
     sub: info.sub,
@@ -705,6 +709,48 @@ async function loginGoogle(body) {
     SESSION_TTL_SEC);
   return Object.assign({ sessionToken: token, user: publicUser(user) },
     await accountKeyInfo(info.sub));
+}
+
+// Login lewat popup OAuth (access token): token diverifikasi ke Google,
+// profil diambil dari userinfo, lalu sesi dibuat sama seperti loginGoogle.
+async function loginGoogleToken(body) {
+  const clientId = googleClientId();
+  if (!clientId)
+    throw { status: 503, message: "Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login." };
+  const accessToken = typeof body.accessToken === "string" ? body.accessToken.trim() : "";
+  if (!accessToken || accessToken.length > 2000)
+    throw { status: 400, message: "Token login Google tidak ada. Coba masuk lagi." };
+  let info;
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/tokeninfo?access_token=" +
+      encodeURIComponent(accessToken));
+    if (!res.ok) throw new Error("tokeninfo " + res.status);
+    info = await res.json();
+  } catch {
+    throw { status: 401, message: "Login Google gagal diverifikasi. Coba masuk lagi." };
+  }
+  const scopes = String(info.scope || "").split(/\s+/);
+  const scopeOk = scopes.some((sc) => sc === "openid" ||
+    sc.endsWith("/auth/userinfo.email") || sc.endsWith("/auth/userinfo.profile") ||
+    sc === "email" || sc === "profile");
+  const expOk = Number(info.exp) * 1000 > now() ||
+    (Number(info.expires_in) > 0 && !info.exp);
+  if ((info.aud !== clientId && info.azp !== clientId) || !expOk || !scopeOk)
+    throw { status: 401, message: "Login Google tidak valid atau sudah kedaluwarsa. Coba masuk lagi." };
+  let profil;
+  try {
+    const res = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: "Bearer " + accessToken },
+    });
+    if (!res.ok) throw new Error("userinfo " + res.status);
+    profil = await res.json();
+  } catch {
+    throw { status: 401, message: "Profil Google gagal diambil. Coba masuk lagi." };
+  }
+  const emailOk = profil.email_verified === true || profil.email_verified === "true";
+  if (!profil.sub || !profil.email || !emailOk)
+    throw { status: 401, message: "Akun Google tidak valid atau emailnya belum terverifikasi. Coba masuk lagi." };
+  return finishGoogleLogin(profil);
 }
 
 // ---------- handler utama ----------
@@ -743,6 +789,7 @@ async function handle(body) {
   }
 
   if (action === "loginGoogle") return loginGoogle(body);
+  if (action === "loginGoogleToken") return loginGoogleToken(body);
 
   if (action === "me") {
     const { sub } = await requireSession(body);
