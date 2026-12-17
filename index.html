@@ -236,6 +236,13 @@
   .fitur .judul { font-size:15px; } .fitur .isi { color:var(--teks2); }
   #homeTarget:empty { display:none; }
   .ownkey { padding:12px 16px; }
+  .akun { padding:12px 16px; }
+  .akun-isi { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .akun-foto { width:42px; height:42px; border-radius:50%; object-fit:cover; flex:none;
+    border:2px solid rgba(13,148,136,.35); }
+  .akun-inisial { display:flex; align-items:center; justify-content:center; font-weight:700;
+    color:#fff; background:linear-gradient(135deg,var(--aksen,#0d9488),var(--aksen2,#0891b2)); }
+  .akun-teks { flex:1; min-width:180px; }
   .ownkey .row > div:first-child { flex:3; }
 
   .tutor-options { gap:10px; margin-bottom:4px; }
@@ -395,7 +402,51 @@
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
     .pilih-panel { background:rgba(240,253,250,.97); }
   }
+
+  /* ===== Impor riwayat chat Gemini/ChatGPT ===== */
+  .chat-drawer .btn-impor-chat { width:100%; border-radius:999px; padding:11px; margin:-6px 0 14px; font-weight:600; }
+  .chat-item .sumber-label { display:inline-block; padding:1px 7px; border-radius:999px; margin-right:6px;
+    background:rgba(13,148,136,.14); color:var(--aksen); font-size:11px; font-weight:700; vertical-align:1px; }
+  .impor-scrim { position:fixed; inset:0; z-index:92; background:rgba(8,47,52,.38);
+    opacity:0; pointer-events:none; transition:opacity .25s ease; }
+  .impor-scrim.buka { opacity:1; pointer-events:auto; }
+  .impor-panel { position:fixed; z-index:93; left:50%; bottom:calc(10px + env(safe-area-inset-bottom));
+    width:min(560px,calc(100vw - 20px)); max-height:min(86vh,720px); overflow-y:auto;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    border-radius:26px; padding:18px; border:1px solid var(--tepi);
+    background:rgba(240,253,250,.94); box-shadow:0 18px 44px rgba(12,74,80,.30), inset 0 1px 0 rgba(255,255,255,.95);
+    opacity:0; pointer-events:none; transform:translate(-50%,26px) scale(.98);
+    transition:opacity .25s ease, transform .3s cubic-bezier(.32,.72,.24,1); }
+  .impor-panel.buka { opacity:1; pointer-events:auto; transform:translate(-50%,0) scale(1); }
+  .impor-panel h3 { margin:0 0 6px; font-size:18px; }
+  .impor-panel textarea { width:100%; min-height:96px; resize:vertical; }
+  .impor-panel details { margin:10px 0; font-size:14px; }
+  .impor-panel summary { cursor:pointer; font-weight:600; color:var(--aksen); }
+  .impor-panel details ol { margin:8px 0 4px; padding-left:20px; }
+  .impor-panel details li { margin:4px 0; }
+  .impor-aksi { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  .impor-aksi button, .impor-aksi label.btn-file { border-radius:999px; padding:11px 16px; font-weight:600; cursor:pointer; }
+  .impor-aksi label.btn-file { display:inline-block; background:linear-gradient(160deg,rgba(255,255,255,.92),rgba(240,253,250,.82));
+    border:1px solid var(--garis); box-shadow:0 4px 14px rgba(13,84,94,.10); }
+  .impor-status { font-size:14px; margin:10px 0; white-space:pre-wrap; }
+  .impor-status.gagal { color:#b91c1c; }
+  .impor-daftar { display:flex; flex-direction:column; gap:6px; max-height:38vh; overflow-y:auto;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:2px; }
+  .impor-item { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:16px;
+    background:rgba(255,255,255,.75); border:1px solid var(--garis); cursor:pointer; }
+  .impor-item input { margin-top:3px; width:18px; height:18px; accent-color:var(--aksen); flex:none; }
+  .impor-item .impor-judul { font-weight:600; font-size:14px; overflow-wrap:anywhere; }
+  .impor-item .impor-meta { font-size:12px; color:var(--teks2); margin-top:2px; }
+  .impor-item.sudah-ada { opacity:.55; }
+  @media (min-width:721px) {
+    .impor-panel { bottom:auto; top:50%; transform:translate(-50%,-46%) scale(.98); }
+    .impor-panel.buka { transform:translate(-50%,-50%) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .impor-panel, .impor-scrim { transition:none !important; }
+  }
 </style>
+<script src="https://accounts.google.com/gsi/client" async defer onload="window.gisDimuat&&window.gisDimuat()" onerror="window.gisGagal&&window.gisGagal()"></script>
 </head>
 <body>
 <header>
@@ -433,8 +484,47 @@
       <div class="chat-drawer-head"><strong>Percakapan</strong>
         <button onclick="toggleChatDrawer(false)" aria-label="Tutup riwayat chat">Tutup</button></div>
       <button class="primary btn-chat-baru" onclick="newChat()">+ Chat baru</button>
+      <button class="btn-impor-chat" onclick="bukaPanelImpor()">⬇ Impor chat Gemini/ChatGPT</button>
       <div class="chat-drawer-list" id="chatList"></div>
     </aside>
+    <div class="impor-scrim" id="imporScrim" onclick="tutupPanelImpor()"></div>
+    <div class="impor-panel" id="imporPanel" role="dialog" aria-label="Impor riwayat chat">
+      <h3>Impor riwayat chat</h3>
+      <p class="muted" style="margin:0">Pindahkan obrolan lama dari Gemini atau ChatGPT ke sini. File dibaca 100% di perangkat ini, tidak diunggah ke server.</p>
+      <details>
+        <summary>Cara mengambil file riwayat</summary>
+        <p><strong>ChatGPT:</strong></p>
+        <ol>
+          <li>Buka ChatGPT, masuk ke Settings (Pengaturan).</li>
+          <li>Pilih Data controls, lalu Export data.</li>
+          <li>Unduh file zip dari email yang dikirim ChatGPT, ekstrak isinya.</li>
+          <li>Pilih file <strong>conversations.json</strong> di bawah ini.</li>
+        </ol>
+        <p><strong>Gemini:</strong></p>
+        <ol>
+          <li>Buka Google Takeout (takeout.google.com) dengan akun Google yang sama.</li>
+          <li>Centang <strong>Gemini Apps</strong>, lalu buat ekspor dan unduh file-nya.</li>
+          <li>Ekstrak zip-nya, cari file <strong>MyActivity.json</strong>.</li>
+          <li>Pilih file itu di bawah ini.</li>
+        </ol>
+        <p>Tidak punya file? Salin isi chat dari Gemini/ChatGPT lalu tempel di kotak teks di bawah.</p>
+      </details>
+      <div class="impor-aksi">
+        <label class="btn-file" for="imporFile">Pilih file .json / .txt</label>
+        <input type="file" id="imporFile" accept=".json,.txt,application/json,text/plain" class="hidden" onchange="imporDariFile(this)">
+      </div>
+      <label for="imporTeks">Atau tempel teks chat</label>
+      <textarea id="imporTeks" placeholder="You: ...&#10;Gemini: ..."></textarea>
+      <div class="impor-aksi">
+        <button onclick="imporDariTeks()">Baca teks tempelan</button>
+      </div>
+      <div class="impor-status" id="imporStatus"></div>
+      <div class="impor-daftar" id="imporDaftar"></div>
+      <div class="impor-aksi" style="margin-bottom:0">
+        <button class="primary hidden" id="imporBtnJalankan" onclick="jalankanImpor()">Impor</button>
+        <button onclick="tutupPanelImpor()">Tutup</button>
+      </div>
+    </div>
     <button class="btn-scroll-bawah" id="btnScrollBawah" onclick="scrollChatBawah(true)" aria-label="Scroll ke pesan terakhir">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M5 12l7 7 7-7"/></svg>
       <span class="badge-baru hidden" id="badgePesanBaru">Baru</span>
@@ -487,6 +577,7 @@
     <input id="fotoSoalInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onFotoSoal(this)">
     <input id="fotoGaleriInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
     <div id="fotoErr" class="err"></div>
+    <div class="card akun"><div class="akun-isi" id="akunIsi"></div></div>
     <div class="card" id="homeTarget"></div>
     <div class="card ownkey">
       <div class="row" style="align-items:center">
@@ -700,33 +791,75 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
+let akun = store.get("ab_session", null); // {token, user:{name,email,picture}}
+let akunPunyaKunci = false;
+let kunciAkunTersedia = false;
 function ownGroqKey() { return store.get("ab_groq_key", ""); }
 function renderOwnKey() {
   const has = Boolean(ownGroqKey());
-  $("ownKeyStatus").textContent = has
-    ? "Aktif: Tutor AI pakai kuota kamu sendiri di perangkat ini."
+  const loginAkun = typeof akun !== "undefined" && akun && akun.user;
+  const kunciDiAkun = typeof akunPunyaKunci !== "undefined" && akunPunyaKunci;
+  $("ownKeyStatus").textContent = loginAkun && kunciDiAkun
+    ? "Aktif: Tutor AI pakai kunci akunmu sendiri, otomatis di semua perangkat yang login."
+    : has
+    ? "Aktif: Tutor AI pakai kuota kamu sendiri di perangkat ini." +
+      (loginAkun ? " Kunci ini juga disimpan terenkripsi ke akunmu." : " Masuk dengan Google biar kunci ini ikut ke perangkat lain.")
     : "Belum diisi: Tutor AI pakai kuota bersama pemilik aplikasi.";
   $("ownKeyInput").value = "";
   $("ownKeyInput").placeholder = has ? "Kunci tersimpan (tempel baru buat ganti)" : "gsk_...";
 }
 function toggleOwnKey() { $("ownKeyForm").classList.toggle("hidden"); renderOwnKey(); }
-function saveOwnKey() {
+async function saveOwnKey() {
   const key = $("ownKeyInput").value.trim();
   if (!/^gsk_[A-Za-z0-9_-]{20,200}$/.test(key)) { alert("Kuncinya tidak valid. Tempel kunci Groq yang awalnya gsk_ ya."); return; }
   store.set("ab_groq_key", key);
+  if (typeof akun !== "undefined" && akun && akun.token) {
+    try {
+      const r = await api("saveAccountKey", { sessionToken: akun.token, groqKey: key });
+      akunPunyaKunci = Boolean(r.hasAccountKey);
+      kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+      renderOwnKey();
+      alert("Kunci tersimpan terenkripsi di akunmu. Perangkat lain yang login akun ini otomatis memakai token kamu sendiri.");
+      return;
+    } catch (e) {
+      renderOwnKey();
+      alert(e.message);
+      return;
+    }
+  }
   renderOwnKey();
   alert("Kunci tersimpan di perangkat ini. Tutor AI sekarang pakai kuota kamu sendiri.");
 }
-function deleteOwnKey() {
+async function deleteOwnKey() {
   try { localStorage.removeItem("ab_groq_key"); } catch {}
+  if (typeof akun !== "undefined" && akun && akun.token &&
+      typeof akunPunyaKunci !== "undefined" && akunPunyaKunci) {
+    try {
+      await api("deleteAccountKey", { sessionToken: akun.token });
+      akunPunyaKunci = false;
+      renderOwnKey();
+      alert("Kunci dihapus dari perangkat ini dan dari akunmu.");
+      return;
+    } catch (e) {
+      renderOwnKey();
+      alert("Kunci di perangkat ini terhapus, tapi gagal menghapus dari akun: " + e.message);
+      return;
+    }
+  }
   renderOwnKey();
   alert("Kunci dihapus dari perangkat ini.");
 }
 
 async function api(action, data) {
   const payload = Object.assign({ action }, data || {});
-  if (["tutor", "sendMessage", "createQuiz", "fotoSoal", "buatFlashcard"].includes(action) && ownGroqKey())
-    payload.groqKey = ownGroqKey();
+  if (["tutor", "sendMessage", "createQuiz", "fotoSoal", "buatFlashcard"].includes(action)) {
+    const sesi = store.get("ab_session", null);
+    if (sesi && sesi.token) payload.sessionToken = sesi.token;
+    // Kalau akun sudah punya kunci tersimpan, server memakainya; kunci lokal
+    // hanya dikirim bila akun belum punya kunci (atau belum login).
+    if (ownGroqKey() && !(typeof akunPunyaKunci !== "undefined" && akunPunyaKunci && sesi && sesi.token))
+      payload.groqKey = ownGroqKey();
+  }
   const res = await fetch("/api/app", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -825,17 +958,17 @@ function simpanChats() {
 }
 function simpanTutor() {
   const c = activeChat();
-  c.messages = tutorHistory.slice(-60);
+  c.messages = tutorHistory.slice(-500);
   tutorHistory = c.messages;
-  c.title = judulDariPesan(c.messages);
+  if (!c.source) c.title = judulDariPesan(c.messages);
   c.updatedAt = Date.now();
   c.subject = $("tutorSubject").value; c.level = $("tutorLevel").value; c.mode = $("tutorMode").value;
   simpanChats();
   renderChatList();
 }
 function selesaiChatTujuan(c, ikut) {
-  c.messages = c.messages.slice(-60);
-  c.title = judulDariPesan(c.messages);
+  c.messages = c.messages.slice(-500);
+  if (!c.source) c.title = judulDariPesan(c.messages);
   c.updatedAt = Date.now();
   if (c.id === activeChatId) { tutorHistory = c.messages; simpanChats(); renderChatList(); renderTutor(ikut, true); }
   else { simpanChats(); renderChatList(); }
@@ -855,7 +988,7 @@ function renderChatList() {
     '<div class="chat-item' + (c.id === activeChatId ? " aktif" : "") + '">' +
     '<button class="chat-item-main" style="all:unset;flex:1;min-width:0;cursor:pointer;font:inherit;color:inherit" onclick="openChat(\'' + c.id + '\')">' +
     '<span class="chat-item-title">' + esc(c.title || judulDariPesan(c.messages)) + "</span>" +
-    '<span class="chat-item-date">' + esc(tanggalChat(c.updatedAt || c.createdAt)) + "</span></button>" +
+    '<span class="chat-item-date">' + (c.source ? '<span class="sumber-label">' + esc(c.source) + "</span>" : "") + esc(tanggalChat(c.updatedAt || c.createdAt)) + "</span></button>" +
     '<button class="chat-item-del" title="Hapus percakapan" aria-label="Hapus percakapan" onclick="deleteChat(\'' + c.id + '\', event)">×</button></div>'
   ).join("");
   const judul = $("chatAktifJudul");
@@ -908,6 +1041,285 @@ function deleteChat(id, ev) {
   } else { simpanChats(); renderChatList(); }
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleChatDrawer(false); });
+
+// === IMPOR CHAT MULAI ===
+// Impor riwayat Gemini/ChatGPT, diproses 100% di perangkat.
+const IMPOR_MAKS_PERCAKAPAN = 200;
+const IMPOR_MAKS_PESAN = 5000;
+const IMPOR_MAKS_KARAKTER = 20000;
+let imporCalon = []; // hasil parse menunggu pratinjau: {title,createdAt,updatedAt,source,messages,duplikat}
+
+function imporPotong(teks) {
+  const t = String(teks == null ? "" : teks).trim();
+  return t.length > IMPOR_MAKS_KARAKTER ? t.slice(0, IMPOR_MAKS_KARAKTER) + "\n…(pesan dipotong karena terlalu panjang)" : t;
+}
+function imporWaktu(v) {
+  if (v == null || v === "") return 0;
+  if (typeof v === "number") return v < 1e12 ? Math.round(v * 1000) : Math.round(v);
+  const t = Date.parse(v);
+  return isNaN(t) ? 0 : t;
+}
+function imporBersihkanPercakapan(c) {
+  const messages = (c.messages || [])
+    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: imporPotong(m.text) }))
+    .filter((m) => m.text);
+  if (!messages.length) return null;
+  const createdAt = c.createdAt || Date.now();
+  return {
+    title: String(c.title || "").replace(/\s+/g, " ").trim().slice(0, 120) || judulDariPesan(messages),
+    createdAt, updatedAt: Math.max(c.updatedAt || 0, createdAt),
+    source: c.source || "", messages,
+  };
+}
+
+// --- ChatGPT: conversations.json ---
+function imporTeksChatGPT(content) {
+  if (!content) return "";
+  if (typeof content.text === "string" && content.text.trim()) return content.text;
+  const parts = Array.isArray(content.parts) ? content.parts : [];
+  return parts.map((p) => {
+    if (typeof p === "string") return p;
+    if (p && typeof p.text === "string") return p.text;
+    if (p && p.content_type && /image|asset/.test(p.content_type)) return "[gambar]";
+    return "";
+  }).filter(Boolean).join("\n");
+}
+function parseImporChatGPT(data) {
+  const daftar = Array.isArray(data) ? data : (data && Array.isArray(data.conversations) ? data.conversations : []);
+  const hasil = [];
+  for (const conv of daftar) {
+    if (!conv || typeof conv !== "object" || !conv.mapping) continue;
+    const mapping = conv.mapping;
+    let nodes = [];
+    if (conv.current_node && mapping[conv.current_node]) {
+      // Ikuti rantai parent dari node terakhir supaya urutan & cabang benar.
+      const rantai = [];
+      let id = conv.current_node, jaga = 0;
+      while (id && mapping[id] && jaga++ < 10000) { rantai.push(mapping[id]); id = mapping[id].parent; }
+      nodes = rantai.reverse();
+    } else {
+      nodes = Object.values(mapping).sort((a, b) =>
+        ((a.message && a.message.create_time) || 0) - ((b.message && b.message.create_time) || 0));
+    }
+    const messages = [];
+    for (const node of nodes) {
+      const m = node && node.message;
+      if (!m || !m.author) continue;
+      const role = m.author.role;
+      if (role !== "user" && role !== "assistant") continue; // system/tool dilewati
+      if (m.recipient && m.recipient !== "all") continue; // panggilan tool
+      if (m.metadata && m.metadata.is_visually_hidden_from_conversation) continue;
+      const text = imporTeksChatGPT(m.content);
+      if (text.trim()) messages.push({ role, text });
+    }
+    const bersih = imporBersihkanPercakapan({
+      title: conv.title, source: "ChatGPT", messages,
+      createdAt: imporWaktu(conv.create_time), updatedAt: imporWaktu(conv.update_time),
+    });
+    if (bersih) hasil.push(bersih);
+  }
+  return hasil;
+}
+
+// --- Gemini: MyActivity.json dari Google Takeout ---
+function parseImporGemini(data) {
+  const daftar = Array.isArray(data) ? data : [];
+  const perHari = new Map();
+  const urut = daftar.slice().sort((a, b) => imporWaktu(a && a.time) - imporWaktu(b && b.time));
+  for (const e of urut) {
+    if (!e || typeof e !== "object") continue;
+    const waktu = imporWaktu(e.time || e.timestamp || e.date);
+    let tanya = String(e.title || "");
+    tanya = tanya.replace(/^(Prompted|Asked|You asked|Anda bertanya|Ditanyakan)\s*:?\s*/i, "").trim();
+    let jawab = "";
+    if (Array.isArray(e.subtitles))
+      jawab = e.subtitles.map((s) => (s && (s.name || s.text)) || "").filter(Boolean).join("\n").trim();
+    if (!jawab && typeof e.description === "string") jawab = e.description.trim();
+    if (/^(Used|Opened|Visited|Menggunakan|Membuka)\b/i.test(tanya) && !jawab) continue;
+    if (!tanya && !jawab) continue;
+    // Entri yang cuma catatan aktivitas (bukan prompt) dilewati bila tidak ada isinya.
+    if (!waktu && !jawab) continue;
+    const d = new Date(waktu || Date.now());
+    const kunci = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+    if (!perHari.has(kunci)) {
+      perHari.set(kunci, {
+        title: "Gemini — " + d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }),
+        source: "Gemini", createdAt: waktu || Date.now(), updatedAt: waktu || Date.now(), messages: [],
+      });
+    }
+    const grup = perHari.get(kunci);
+    if (tanya) grup.messages.push({ role: "user", text: tanya });
+    if (jawab) grup.messages.push({ role: "assistant", text: jawab });
+    grup.updatedAt = Math.max(grup.updatedAt, waktu || 0);
+  }
+  return [...perHari.values()].map(imporBersihkanPercakapan).filter(Boolean);
+}
+
+// --- Tempel teks chat ---
+function parseImporTeks(teks) {
+  const bersih = String(teks || "").replace(/\r\n?/g, "\n").trim();
+  if (!bersih) return [];
+  const penanda = /^\s*(?:\*\*)?(You|User|Kamu|Saya|Gemini|ChatGPT|Assistant|AI|Model)(?:\*\*)?\s*:\s?(.*)$/i;
+  const messages = [];
+  let sekarang = null;
+  for (const baris of bersih.split("\n")) {
+    const cocok = baris.match(penanda);
+    if (cocok) {
+      const nama = cocok[1].toLowerCase();
+      const role = ["you", "user", "kamu", "saya"].includes(nama) ? "user" : "assistant";
+      sekarang = { role, text: cocok[2] || "" };
+      messages.push(sekarang);
+    } else if (sekarang) {
+      sekarang.text += "\n" + baris;
+    } else if (baris.trim()) {
+      sekarang = { role: "user", text: baris };
+      messages.push(sekarang);
+    }
+  }
+  const gabung = [];
+  for (const m of messages) {
+    const t = m.text.trim();
+    if (!t) continue;
+    if (gabung.length && gabung[gabung.length - 1].role === m.role) gabung[gabung.length - 1].text += "\n\n" + t;
+    else gabung.push({ role: m.role, text: t });
+  }
+  const sumber = /chatgpt/i.test(bersih) ? "ChatGPT" : /gemini/i.test(bersih) ? "Gemini" : "";
+  const hasil = imporBersihkanPercakapan({ title: "", source: sumber, messages: gabung, createdAt: Date.now(), updatedAt: Date.now() });
+  return hasil ? [hasil] : [];
+}
+
+function imporKunciDuplikat(c) {
+  const pertama = (c.messages.find((m) => m.role === "user") || c.messages[0] || {}).text || "";
+  return (String(c.title || "").toLowerCase().replace(/\s+/g, " ").trim() + "|" +
+    pertama.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 200));
+}
+function imporSiapkan(hasil) {
+  const ada = new Set(tutorChats.map(imporKunciDuplikat));
+  let totalPesan = 0;
+  imporCalon = hasil.slice(0, IMPOR_MAKS_PERCAKAPAN).map((c) => {
+    c.messages = c.messages.slice(0, Math.max(0, IMPOR_MAKS_PESAN - totalPesan));
+    totalPesan += c.messages.length;
+    c.duplikat = ada.has(imporKunciDuplikat(c));
+    return c;
+  }).filter((c) => c.messages.length);
+  return { totalPesan, terpotong: hasil.length > IMPOR_MAKS_PERCAKAPAN || totalPesan >= IMPOR_MAKS_PESAN };
+}
+
+// --- UI panel impor ---
+function bukaPanelImpor() {
+  toggleChatDrawer(false);
+  $("imporPanel").classList.add("buka");
+  $("imporScrim").classList.add("buka");
+}
+function tutupPanelImpor() {
+  $("imporPanel").classList.remove("buka");
+  $("imporScrim").classList.remove("buka");
+}
+function imporStatus(pesan, gagal) {
+  const el = $("imporStatus");
+  el.textContent = pesan || "";
+  el.classList.toggle("gagal", Boolean(gagal));
+}
+function imporTampilkanPratinjau(info) {
+  const daftar = $("imporDaftar");
+  const btn = $("imporBtnJalankan");
+  if (!imporCalon.length) {
+    daftar.innerHTML = "";
+    btn.classList.add("hidden");
+    return;
+  }
+  const duplikat = imporCalon.filter((c) => c.duplikat).length;
+  imporStatus("Ditemukan " + imporCalon.length + " percakapan, " + info.totalPesan + " pesan." +
+    (duplikat ? " " + duplikat + " sudah ada di riwayat dan akan dilewati." : "") +
+    (info.terpotong ? " Sebagian dibatasi maksimal " + IMPOR_MAKS_PERCAKAPAN + " percakapan / " + IMPOR_MAKS_PESAN + " pesan per impor." : "") +
+    " Centang yang mau diimpor:");
+  daftar.innerHTML = imporCalon.map((c, i) =>
+    '<label class="impor-item' + (c.duplikat ? " sudah-ada" : "") + '">' +
+    '<input type="checkbox" data-impor="' + i + '"' + (c.duplikat ? " disabled" : " checked") + ">" +
+    '<span><span class="impor-judul">' + esc(c.title) + "</span>" +
+    '<span class="impor-meta" style="display:block">' +
+    (c.source ? esc(c.source) + " • " : "") + c.messages.length + " pesan • " + esc(tanggalChat(c.createdAt)) +
+    (c.duplikat ? " • sudah ada" : "") + "</span></span></label>"
+  ).join("");
+  btn.textContent = "Impor " + imporCalon.filter((c) => !c.duplikat).length + " percakapan";
+  btn.classList.toggle("hidden", !imporCalon.some((c) => !c.duplikat));
+}
+function imporProsesHasil(hasil, sumberNama) {
+  if (!hasil.length) {
+    imporCalon = [];
+    imporTampilkanPratinjau({ totalPesan: 0 });
+    imporStatus("Tidak ada percakapan yang bisa dibaca dari " + sumberNama + ". Format yang didukung: conversations.json dari ekspor ChatGPT, MyActivity.json dari Google Takeout (Gemini Apps), atau tempel teks chat.", true);
+    return;
+  }
+  imporTampilkanPratinjau(imporSiapkan(hasil));
+}
+async function imporDariFile(input) {
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  imporStatus("Membaca " + file.name + "…");
+  let teks;
+  try { teks = await file.text(); }
+  catch { imporStatus("File tidak bisa dibaca. Coba pilih file lagi ya.", true); return; }
+  if (/\.zip$/i.test(file.name)) {
+    imporStatus("Itu file zip. Ekstrak dulu isinya, lalu pilih conversations.json (ChatGPT) atau MyActivity.json (Gemini) dari hasil ekstraknya.", true);
+    return;
+  }
+  let data = null;
+  try { data = JSON.parse(teks); } catch {}
+  if (data == null) {
+    // Bukan JSON: mungkin teks chat biasa.
+    if (/^\s*(?:\*\*)?(You|User|Kamu|Saya|Gemini|ChatGPT|Assistant|AI|Model)(?:\*\*)?\s*:/im.test(teks)) {
+      imporProsesHasil(parseImporTeks(teks), "file itu");
+    } else {
+      imporStatus("File rusak atau bukan format yang didukung. Pilih conversations.json dari ekspor ChatGPT atau MyActivity.json dari Google Takeout (Gemini Apps).", true);
+    }
+    return;
+  }
+  const daftar = Array.isArray(data) ? data : (data.conversations || []);
+  if (Array.isArray(daftar) && daftar.some((c) => c && c.mapping)) imporProsesHasil(parseImporChatGPT(data), "file ChatGPT itu");
+  else if (Array.isArray(daftar) && daftar.some((e) => e && (e.header || e.subtitles || e.titleUrl))) imporProsesHasil(parseImporGemini(data), "file Gemini itu");
+  else imporStatus("Format file tidak dikenali. Yang didukung: conversations.json dari ekspor ChatGPT, atau MyActivity.json dari Google Takeout bagian Gemini Apps.", true);
+}
+function imporDariTeks() {
+  const teks = $("imporTeks").value;
+  if (!teks.trim()) { imporStatus("Tempel teks chat-nya dulu di kotak di atas ya.", true); return; }
+  imporProsesHasil(parseImporTeks(teks), "teks tempelan itu");
+}
+function jalankanImpor() {
+  const dipilih = [...document.querySelectorAll("#imporDaftar input[data-impor]:checked")]
+    .map((el) => imporCalon[Number(el.dataset.impor)]).filter((c) => c && !c.duplikat);
+  if (!dipilih.length) { imporStatus("Tidak ada percakapan yang dicentang.", true); return; }
+  const cadanganChats = tutorChats, cadanganAktif = activeChatId;
+  const baru = dipilih.map((c) => ({
+    id: chatIdBaru(), title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt,
+    subject: "", level: "", mode: "", source: c.source, importedAt: Date.now(), messages: c.messages,
+  }));
+  tutorChats = baru.concat(tutorChats);
+  activeChatId = baru[0].id;
+  if (!simpanChats()) {
+    tutorChats = cadanganChats; activeChatId = cadanganAktif;
+    imporStatus("Penyimpanan perangkat penuh, impor dibatalkan biar data lama aman. Hapus beberapa percakapan/foto lama atau impor lebih sedikit percakapan.", true);
+    return;
+  }
+  const dilewati = imporCalon.filter((c) => c.duplikat).length;
+  imporCalon = [];
+  $("imporTeks").value = "";
+  $("imporDaftar").innerHTML = "";
+  $("imporBtnJalankan").classList.add("hidden");
+  imporStatus("");
+  tutupPanelImpor();
+  terapkanChatAktif();
+  renderTutor();
+  requestAnimationFrame(() => scrollChatBawah(false));
+  const banner = $("banner");
+  banner.textContent = "Berhasil impor " + baru.length + " percakapan ke Riwayat." +
+    (dilewati ? " " + dilewati + " dilewati karena sudah ada." : "") +
+    " Percakapan ini bisa dilanjutkan dengan tutor di sini.";
+  banner.classList.remove("hidden");
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") tutupPanelImpor(); });
+// === IMPOR CHAT SELESAI ===
 
 // ---------- scroll chat ----------
 let adaPesanBaru = false;
@@ -994,7 +1406,7 @@ async function sendTutor(textOverride) {
     const r = await api("tutor", {
       subject: $("tutorSubject").value, level: $("tutorLevel").value,
       mode: $("tutorMode").value, message: text,
-      history: chatTujuan.messages.slice(0, -1).map((h) => ({ role: h.role, text: h.text })),
+      history: chatTujuan.messages.slice(0, -1).slice(-30).map((h) => ({ role: h.role, text: h.text })),
     });
     chatTujuan.messages.push({ role: "assistant", text: r.reply });
   } catch (e) {
@@ -2493,6 +2905,322 @@ function isiContoh(teks) { const el = $("tutorInput"); el.value = teks; el.focus
   if (a) a.textContent = sapa + ", mau belajar apa hari ini?";
   if (b) b.textContent = motivasi[hari % motivasi.length];
 })();
+
+
+// ---------- akun Google + sinkronisasi data + kunci AI per akun ----------
+// Login opsional: tanpa login aplikasi tetap jalan seperti biasa, data lokal.
+// Sudah login: chat tutor, flashcard, catatan, jadwal, target/streak disinkronkan
+// ke akun, dan kunci Groq pribadi (bila disimpan) dipakai server dari akun.
+let googleClientId = null;
+let gisSiap = false;
+let sinkronJalan = false;
+let sinkronTimer = null;
+let menerapkanDataServer = false;
+const KUNCI_SINKRON = ["ab_tutor_chats", "ab_flashcards", "ab_notes", "ab_schedules", "ab_belajar"];
+
+function statusAkun(teks) {
+  const el = $("akunStatus");
+  if (el) el.textContent = teks || "";
+}
+function renderAkun() {
+  const box = $("akunIsi");
+  if (!box) return;
+  if (akun && akun.user) {
+    box.innerHTML =
+      (akun.user.picture
+        ? '<img class="akun-foto" src="' + esc(akun.user.picture) + '" alt="" referrerpolicy="no-referrer">'
+        : '<span class="akun-foto akun-inisial">' + esc((akun.user.name || "?").slice(0, 1).toUpperCase()) + "</span>") +
+      '<div class="akun-teks"><strong>' + esc(akun.user.name) + "</strong>" +
+      '<div class="muted" id="akunStatus">Data tersinkron ke akunmu.</div></div>' +
+      '<button onclick="keluarAkun()">Keluar</button>';
+    // Nama akun jadi nama tampilan ruang diskusi (tetap bisa diubah manual).
+    ["createName", "joinName"].forEach((id) => {
+      const input = $(id);
+      if (input && (!input.value || input.dataset.dariAkun === "1")) {
+        input.value = akun.user.name;
+        input.dataset.dariAkun = "1";
+      }
+    });
+  } else {
+    box.innerHTML =
+      '<div class="akun-teks"><strong>Akun</strong>' +
+      '<div class="muted" id="akunStatus">Masuk biar data belajar dan kunci AI kamu nyambung di semua perangkat. Tanpa masuk juga tetap bisa dipakai.</div></div>' +
+      '<div id="btnGoogle"></div>' +
+      '<button id="btnGoogleManual" class="primary" onclick="masukGoogle()">Masuk dengan Google</button>';
+    pasangTombolGoogle();
+  }
+  renderOwnKey();
+}
+function pasangTombolGoogle() {
+  const manual = $("btnGoogleManual");
+  if (!manual) return;
+  if (googleClientId && gisSiap && window.google && google.accounts && google.accounts.id) {
+    google.accounts.id.initialize({
+      client_id: googleClientId,
+      callback: terimaLoginGoogle,
+      auto_select: false,
+    });
+    google.accounts.id.renderButton($("btnGoogle"),
+      { theme: "outline", size: "large", shape: "pill", text: "signin_with", locale: "id" });
+    manual.classList.add("hidden");
+  } else {
+    manual.classList.remove("hidden");
+  }
+}
+function masukGoogle() {
+  if (!googleClientId) {
+    statusAkun("Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login.");
+    return;
+  }
+  if (!gisSiap || !window.google || !google.accounts || !google.accounts.id) {
+    statusAkun("Login Google tidak bisa dibuka di sini. Kalau kamu pakai aplikasi APK, buka versi web-nya di browser buat masuk, lalu datamu tersinkron. Tanpa masuk aplikasi tetap bisa dipakai.");
+    return;
+  }
+  pasangTombolGoogle();
+  google.accounts.id.prompt((n) => {
+    if (n.isNotDisplayed() || n.isSkippedMoment())
+      statusAkun("Jendela login Google tidak muncul. Coba tap tombol Masuk dengan Google lagi, atau buka versi web di browser.");
+  });
+}
+window.gisDimuat = function () { gisSiap = true; pasangTombolGoogle(); };
+window.gisGagal = function () { gisSiap = false; pasangTombolGoogle(); };
+
+async function terimaLoginGoogle(resp) {
+  if (!resp || !resp.credential) { statusAkun("Login Google dibatalkan."); return; }
+  statusAkun("Memverifikasi login Google...");
+  try {
+    const r = await api("loginGoogle", { credential: resp.credential });
+    akun = { token: r.sessionToken, user: r.user };
+    akunPunyaKunci = Boolean(r.hasAccountKey);
+    kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+    store.set("ab_session", akun);
+    renderAkun();
+    await sinkronSekarang();
+    await unggahKunciLokalKeAkun();
+    renderOwnKey();
+  } catch (e) {
+    statusAkun(e.message || "Login Google gagal. Coba lagi ya.");
+  }
+}
+async function keluarAkun() {
+  const token = akun && akun.token;
+  akun = null; akunPunyaKunci = false;
+  try { localStorage.removeItem("ab_session"); } catch {}
+  renderAkun();
+  statusAkun("Sudah keluar. Data di perangkat ini tetap ada.");
+  if (token) { try { await api("logout", { sessionToken: token }); } catch {} }
+}
+
+// Kunci Groq lokal yang sudah ada ikut disimpan ke akun saat login,
+// supaya perangkat lain otomatis memakai token pengguna sendiri.
+async function unggahKunciLokalKeAkun() {
+  if (!akun || akunPunyaKunci || !ownGroqKey()) return;
+  try {
+    const r = await api("saveAccountKey", { sessionToken: akun.token, groqKey: ownGroqKey() });
+    akunPunyaKunci = Boolean(r.hasAccountKey);
+    kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+  } catch (e) {
+    statusAkun(e.message);
+  }
+}
+
+// ----- kumpulkan / gabung / terapkan data sinkron -----
+function dataSinkronLokal() {
+  const chats = tutorChats.map((c) => Object.assign({}, c, {
+    // Foto soal tidak ikut disinkronkan (berat); tetap ada di perangkat asal.
+    messages: (c.messages || []).map((m) => {
+      const salin = Object.assign({}, m);
+      delete salin.img;
+      return salin;
+    }),
+  }));
+  const belajar = studyData();
+  return {
+    v: 1,
+    chats, activeChatId,
+    flashcards: fcSets(),
+    notes: store.get("ab_notes", []),
+    schedules: store.get("ab_schedules", []),
+    belajar: { target: belajar.target, days: belajar.days || {},
+               updatedAt: belajar.updatedAt || 0 },
+  };
+}
+function gabungPerId(lokal, server, capWaktu) {
+  const peta = new Map();
+  (Array.isArray(server) ? server : []).forEach((x) => { if (x && x.id != null) peta.set(String(x.id), x); });
+  (Array.isArray(lokal) ? lokal : []).forEach((x) => {
+    if (!x || x.id == null) return;
+    const lama = peta.get(String(x.id));
+    // Yang lebih baru menang; seri -> versi lokal (foto soal lokal tidak hilang).
+    if (!lama || capWaktu(x) >= capWaktu(lama)) peta.set(String(x.id), x);
+  });
+  return [...peta.values()];
+}
+function gabungData(lokal, server) {
+  if (!server || typeof server !== "object") return lokal;
+  const capChat = (c) => c.updatedAt || c.createdAt || 0;
+  const capItem = (x) => x.updatedAt || (typeof x.id === "number" ? x.id : 0);
+  let chats = gabungPerId(lokal.chats, server.chats, capChat);
+  // Pulihkan foto soal lokal ke percakapan hasil gabungan bila pesan yang sama.
+  const fotoLokal = new Map();
+  (lokal.chats || []).forEach((c) => (c.messages || []).forEach((m) => {
+    if (m.img) fotoLokal.set(c.id + "|" + (m.role || "") + "|" + (m.text || ""), m.img);
+  }));
+  chats.forEach((c) => (c.messages || []).forEach((m) => {
+    const img = fotoLokal.get(c.id + "|" + (m.role || "") + "|" + (m.text || ""));
+    if (img && !m.img) m.img = img;
+  }));
+  chats.sort((a, b) => capChat(b) - capChat(a));
+  const flashcards = gabungPerId(lokal.flashcards, server.flashcards, capItem)
+    .sort((a, b) => capItem(b) - capItem(a));
+  const notes = gabungPerId(lokal.notes, server.notes, capItem)
+    .sort((a, b) => capItem(b) - capItem(a));
+  const schedules = gabungPerId(lokal.schedules, server.schedules, capItem);
+  // Target/streak: menit per hari ambil yang lebih besar, target dari yang terbaru.
+  const lb = lokal.belajar || {}, sb = server.belajar || {};
+  const days = Object.assign({}, sb.days || {});
+  Object.entries(lb.days || {}).forEach(([k, v]) => { days[k] = Math.max(days[k] || 0, v || 0); });
+  const belajar = {
+    target: (lb.updatedAt || 0) >= (sb.updatedAt || 0) ? (lb.target || 30) : (sb.target || 30),
+    days,
+    updatedAt: Math.max(lb.updatedAt || 0, sb.updatedAt || 0),
+  };
+  const activeChatId = chats.some((c) => c.id === lokal.activeChatId)
+    ? lokal.activeChatId
+    : (chats.some((c) => c.id === server.activeChatId) ? server.activeChatId
+       : (chats[0] && chats[0].id) || "");
+  return { v: 1, chats, activeChatId, flashcards, notes, schedules, belajar };
+}
+function terapkanDataSinkron(data) {
+  menerapkanDataServer = true;
+  try {
+    if (Array.isArray(data.chats) && data.chats.length) {
+      tutorChats = data.chats.filter((c) => c && Array.isArray(c.messages));
+      activeChatId = data.activeChatId || (tutorChats[0] && tutorChats[0].id) || "";
+      if (!tutorChats.some((c) => c.id === activeChatId)) activeChatId = tutorChats[0].id;
+      tutorHistory = activeChat().messages;
+      simpanChats();
+      terapkanChatAktif();
+      renderChatList();
+      renderTutor();
+    }
+    if (Array.isArray(data.flashcards)) store.set("ab_flashcards", data.flashcards);
+    if (Array.isArray(data.notes)) store.set("ab_notes", data.notes);
+    if (Array.isArray(data.schedules)) store.set("ab_schedules", data.schedules);
+    if (data.belajar) {
+      const lokal = studyData();
+      store.set("ab_belajar", { target: data.belajar.target || 30,
+        days: data.belajar.days || {}, updatedAt: data.belajar.updatedAt || 0,
+        sessionStart: lokal.sessionStart || null });
+    }
+  } finally {
+    menerapkanDataServer = false;
+  }
+  renderFlashcards(); renderNotes(); renderSchedules(); renderTarget();
+}
+async function sinkronSekarang() {
+  if (!akun || sinkronJalan) return;
+  sinkronJalan = true;
+  try {
+    statusAkun("Menyinkronkan data...");
+    const r = await api("syncGet", { sessionToken: akun.token });
+    const gabungan = gabungData(dataSinkronLokal(), r.data);
+    terapkanDataSinkron(gabungan);
+    await dorongDataSinkron();
+    statusAkun("Data tersinkron ke akunmu.");
+  } catch (e) {
+    if (/Sesi masuk|Belum masuk/.test(e.message || "")) {
+      akun = null; akunPunyaKunci = false;
+      try { localStorage.removeItem("ab_session"); } catch {}
+      renderAkun();
+      statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
+    } else {
+      statusAkun("Sinkronisasi gagal: " + (e.message || "cek koneksi internetmu."));
+    }
+  } finally {
+    sinkronJalan = false;
+  }
+}
+async function dorongDataSinkron() {
+  if (!akun) return;
+  const data = dataSinkronLokal();
+  if (JSON.stringify(data).length > 1900000) {
+    statusAkun("Data terlalu besar buat disinkronkan (maksimal sekitar 2 MB). Hapus sebagian riwayat chat atau catatan lama.");
+    return;
+  }
+  await api("syncPut", { sessionToken: akun.token, data });
+}
+function jadwalkanSinkron() {
+  if (!akun || menerapkanDataServer) return;
+  clearTimeout(sinkronTimer);
+  sinkronTimer = setTimeout(() => {
+    dorongDataSinkron()
+      .then(() => statusAkun("Data tersinkron ke akunmu."))
+      .catch((e) => statusAkun("Sinkronisasi gagal: " + (e.message || "cek koneksi internetmu.")));
+  }, 2500);
+}
+// Tandai waktu ubah item (catatan/jadwal/flashcard/target) biar penggabungan
+// antar perangkat tahu versi mana yang lebih baru, lalu jadwalkan dorong data.
+(function pantauPerubahanLokal() {
+  const setAsli = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = function (k, v) {
+    if (!menerapkanDataServer && KUNCI_SINKRON.includes(k)) {
+      try {
+        const baru = JSON.parse(v);
+        const lamaRaw = localStorage.getItem(k);
+        const lama = lamaRaw ? JSON.parse(lamaRaw) : null;
+        if (k === "ab_belajar" && baru && typeof baru === "object") {
+          if (!lama || lama.target !== baru.target ||
+              JSON.stringify(lama.days || {}) !== JSON.stringify(baru.days || {}))
+            baru.updatedAt = Date.now();
+          v = JSON.stringify(baru);
+        } else if (Array.isArray(baru)) {
+          const lamaPerId = new Map((Array.isArray(lama) ? lama : [])
+            .filter((x) => x && x.id != null).map((x) => [String(x.id), JSON.stringify(x)]));
+          let berubah = false;
+          baru.forEach((x) => {
+            if (!x || x.id == null) return;
+            const tanpaCap = Object.assign({}, x); delete tanpaCap.updatedAt;
+            const lamaItem = lamaPerId.get(String(x.id));
+            let sama = false;
+            if (lamaItem) {
+              const o = JSON.parse(lamaItem); delete o.updatedAt;
+              sama = JSON.stringify(o) === JSON.stringify(tanpaCap);
+            }
+            if (!sama) { x.updatedAt = Date.now(); berubah = true; }
+          });
+          if (berubah) v = JSON.stringify(baru);
+        }
+      } catch {}
+    }
+    setAsli(k, v);
+    if (KUNCI_SINKRON.includes(k)) jadwalkanSinkron();
+  };
+})();
+
+// ----- mulai: ambil client ID, validasi sesi tersimpan -----
+renderAkun();
+api("authConfig").then((cfg) => {
+  googleClientId = cfg.googleClientId || null;
+  pasangTombolGoogle();
+}).catch(() => {});
+if (akun && akun.token) {
+  api("me", { sessionToken: akun.token }).then(async (r) => {
+    akun.user = r.user;
+    akunPunyaKunci = Boolean(r.hasAccountKey);
+    kunciAkunTersedia = Boolean(r.accountKeyAvailable);
+    store.set("ab_session", akun);
+    renderAkun();
+    await sinkronSekarang();
+    await unggahKunciLokalKeAkun();
+    renderOwnKey();
+  }).catch(() => {
+    akun = null; akunPunyaKunci = false;
+    try { localStorage.removeItem("ab_session"); } catch {}
+    renderAkun();
+    statusAkun("Sesi masuk sudah berakhir. Masuk dengan Google lagi ya. Data di perangkat ini tetap ada.");
+  });
+}
 
 // ---------- pilihan custom liquid glass (pengganti dropdown bawaan) ----------
 // Select asli tetap di DOM (disembunyikan) jadi .value dan event change identik;
