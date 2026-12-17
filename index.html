@@ -3273,8 +3273,12 @@ async function masukGoogle() {
   statusAkun("Membuka login Google...");
   try {
     if (!googleClientId) {
-      const cfg = await api("authConfig");
-      googleClientId = cfg.googleClientId || null;
+      try {
+        const cfg = await api("authConfig");
+        googleClientId = cfg.googleClientId || null;
+      } catch (e) { /* pakai cadangan di bawah */ }
+      if (!googleClientId)
+        googleClientId = "1003002249666-qje2i23ii2s3hvgmksbfvst63jg2hr14.apps.googleusercontent.com";
       authConfigSelesai = true;
     }
     if (!googleClientId) {
