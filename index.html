@@ -499,7 +499,9 @@ function bersihkanTeks(t) {
 function renderTutor() {
   $("tutorLog").innerHTML = tutorHistory.map((m, i) =>
     '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
-    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" + esc(m.role === "user" ? m.text : bersihkanTeks(m.text)) +
+    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" +
+    (m.img ? '<img alt="Foto soal" src="' + m.img + '">' : "") +
+    esc(m.role === "user" ? m.text : bersihkanTeks(m.text)) +
     (m.role !== "user"
       ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
         '<button onclick="copyText(' + i + ')">Salin</button></div>'
@@ -523,7 +525,7 @@ async function sendTutor(textOverride) {
     const r = await api("tutor", {
       subject: $("tutorSubject").value, level: $("tutorLevel").value,
       mode: $("tutorMode").value, message: text,
-      history: tutorHistory.slice(0, -1),
+      history: tutorHistory.slice(0, -1).map((h) => ({ role: h.role, text: h.text })),
     });
     tutorHistory.push({ role: "assistant", text: r.reply });
   } catch (e) {
@@ -1589,7 +1591,7 @@ async function onFotoSoal(input) {
     $("fotoPreview").innerHTML = '<img alt="Foto soal" src="' + dataUrl + '">';
     const note = $("tutorInput").value.trim();
     $("tutorInput").value = "";
-    tutorHistory.push({ role: "user", text: "[Foto soal]" + (note ? " " + note : "") });
+    tutorHistory.push({ role: "user", text: note || "Foto soal", img: dataUrl });
     renderTutor();
     const r = await api("fotoSoal", {
       subject: $("tutorSubject").value, level: $("tutorLevel").value,
