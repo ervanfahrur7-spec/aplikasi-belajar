@@ -3187,9 +3187,14 @@ function statusAkun(teks) {
 function togglePanelAkun(buka) {
   const panel = $("akunPanel"), scrim = $("akunScrim");
   if (!panel || !scrim) return;
-  if (buka) renderAkun();
   panel.classList.toggle("buka", Boolean(buka));
   scrim.classList.toggle("buka", Boolean(buka));
+  panel.style.opacity = buka ? "1" : "0";
+  panel.style.pointerEvents = buka ? "auto" : "none";
+  panel.style.visibility = buka ? "visible" : "hidden";
+  scrim.style.opacity = buka ? "1" : "0";
+  scrim.style.pointerEvents = buka ? "auto" : "none";
+  if (buka) { try { renderAkun(); } catch (e) {} }
   if (buka) {
     // Render tombol Google setelah sheet terlihat, ulangi sekali setelah
     // animasi naik selesai supaya iframe GIS tidak berukuran nol.
