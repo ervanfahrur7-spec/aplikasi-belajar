@@ -584,7 +584,6 @@
     .header-actions { justify-content:flex-end; flex:1; }
   }
 </style>
-<script src="https://accounts.google.com/gsi/client" async defer onload="window.gisDimuat&&window.gisDimuat()" onerror="window.gisGagal&&window.gisGagal()"></script>
 </head>
 <body>
 <header>
@@ -3180,9 +3179,6 @@ function isiContoh(teks) { const el = $("tutorInput"); el.value = teks; el.focus
 // Sudah login: chat tutor, flashcard, catatan, jadwal, target/streak disinkronkan
 // ke akun, dan kunci Groq pribadi (bila disimpan) dipakai server dari akun.
 let googleClientId = null;
-let gisSiap = false;
-let googleTokenClient = null;
-let googleTokenClientUntuk = null;
 let authConfigSelesai = false;
 let authConfigJalan = false;
 let sinkronJalan = false;
@@ -3253,10 +3249,8 @@ function renderAkun() {
   renderOwnKey();
 }
 function siapkanLoginGoogle() {
-  // Siapkan client ID + token client DI MUKA (saat halaman dimuat dan saat
-  // panel akun dibuka), supaya klik tombol bisa langsung membuka popup
-  // secara sinkron. Popup yang dibuka setelah await dianggap bukan dari
-  // klik langsung oleh browser dan diblokir.
+  // Alur redirect penuh (bukan popup): siapkan client ID di muka supaya
+  // klik tombol bisa langsung mengarahkan halaman ke Google.
   const manual = $("btnGoogleManual");
   if (manual) {
     manual.classList.remove("hidden");
@@ -3270,86 +3264,91 @@ function siapkanLoginGoogle() {
       googleClientId = cfg.googleClientId || null;
       authConfigSelesai = true;
       authConfigJalan = false;
-      siapkanLoginGoogle();
     }).catch(() => { authConfigJalan = false; });
   }
-  if (googleClientId && gisSiap && window.google && google.accounts &&
-      google.accounts.oauth2 && googleTokenClientUntuk !== googleClientId) {
-    googleTokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: googleClientId,
-      scope: "openid email profile",
-      callback: async (resp) => {
-        if (!resp || !resp.access_token) {
-          statusAkun("Login Google dibatalkan. Tap tombol Masuk dengan Google buat coba lagi.");
-          return;
-        }
-        statusAkun("Memverifikasi login Google...");
-        try {
-          const r = await api("loginGoogleToken", { accessToken: resp.access_token });
-          akun = { token: r.sessionToken, user: r.user };
-          tandaiKunciAkun(r);
-          store.set("ab_session", akun);
-          renderAkun();
-          togglePanelAkun(false);
-          await sinkronSekarang();
-          await unggahKunciLokalKeAkun();
-          renderOwnKey();
-        } catch (e) {
-          statusAkun(e.message || "Login Google gagal. Coba lagi ya.");
-        }
-      },
-      error_callback: (err) => {
-        const tipe = err && err.type;
-        if (tipe === "popup_closed")
-          statusAkun("Jendela login Google ditutup sebelum selesai. Tap tombol Masuk dengan Google buat coba lagi.");
-        else if (tipe === "popup_failed_to_open")
-          statusAkun("Jendela login Google tidak bisa dibuka (mungkin diblokir browser). Izinkan popup untuk situs ini lalu coba lagi, atau buka versi web di browser.");
-        else
-          statusAkun("Login Google gagal dibuka. Coba lagi ya, atau buka versi web di browser.");
-      },
-    });
-    googleTokenClientUntuk = googleClientId;
-  }
-  return Boolean(googleTokenClient);
+  return Boolean(googleClientId);
 }
 function pasangTombolGoogle() { return siapkanLoginGoogle(); }
-function masukGoogle() {
-  // SINKRON: popup harus dibuka langsung di klik yang sama, tanpa await
-  // apa pun sebelumnya, kalau tidak browser memblokirnya.
-  if (!googleTokenClient) siapkanLoginGoogle();
-  if (!googleTokenClient) {
-    if (authConfigSelesai && !googleClientId)
-      statusAkun("Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login.");
-    else
-      statusAkun("Login Google lagi disiapkan, coba tap lagi sebentar lagi.");
-    return;
-  }
+async function masukGoogle() {
   statusAkun("Membuka login Google...");
   try {
-    googleTokenClient.requestAccessToken({ prompt: "select_account" });
+    if (!googleClientId) {
+      const cfg = await api("authConfig");
+      googleClientId = cfg.googleClientId || null;
+      authConfigSelesai = true;
+    }
+    if (!googleClientId) {
+      statusAkun("Login Google belum diaktifkan pemilik aplikasi. Aplikasi tetap bisa dipakai tanpa login.");
+      return;
+    }
+    let state = "";
+    try {
+      const acak = new Uint8Array(16);
+      crypto.getRandomValues(acak);
+      state = Array.from(acak, (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) {
+      state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+    try { sessionStorage.setItem("ab_google_state", state); } catch (e) {}
+    const params = new URLSearchParams({
+      response_type: "token",
+      client_id: googleClientId,
+      redirect_uri: location.origin + "/",
+      scope: "openid email profile",
+      prompt: "select_account",
+      state: state,
+      include_granted_scopes: "true",
+    });
+    location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString();
   } catch (e) {
-    statusAkun("Jendela login Google tidak bisa dibuka (mungkin diblokir browser). Izinkan popup untuk situs ini lalu coba lagi, atau buka versi web di browser.");
+    statusAkun("Login Google gagal dibuka. Cek koneksi internet lalu coba lagi ya.");
   }
 }
-window.gisDimuat = function () { gisSiap = true; siapkanLoginGoogle(); };
-window.gisGagal = function () { gisSiap = false; };
-
-async function terimaLoginGoogle(resp) {
-  if (!resp || !resp.credential) { statusAkun("Login Google dibatalkan."); return; }
-  statusAkun("Memverifikasi login Google...");
+function prosesHashLoginGoogle() {
+  // Kembali dari Google: token/error ada di hash URL. Kembalikan true bila
+  // hash login ditangani (supaya validasi sesi lama tidak ikut jalan).
+  if (!location.hash || location.hash.length < 2) return false;
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (!params.has("access_token") && !params.has("error")) return false;
+  const accessToken = params.get("access_token");
+  const error = params.get("error");
+  const state = params.get("state");
+  history.replaceState(null, "", location.pathname + location.search);
+  let stateTersimpan = null;
   try {
-    const r = await api("loginGoogle", { credential: resp.credential });
-    akun = { token: r.sessionToken, user: r.user };
-    tandaiKunciAkun(r);
-    store.set("ab_session", akun);
-    renderAkun();
-    togglePanelAkun(false);
-    await sinkronSekarang();
-    await unggahKunciLokalKeAkun();
-    renderOwnKey();
-  } catch (e) {
-    statusAkun(e.message || "Login Google gagal. Coba lagi ya.");
-  }
+    stateTersimpan = sessionStorage.getItem("ab_google_state");
+    sessionStorage.removeItem("ab_google_state");
+  } catch (e) {}
+  (async () => {
+    togglePanelAkun(true);
+    if (error) {
+      statusAkun(error === "access_denied"
+        ? "Login Google dibatalkan. Tap tombol Masuk dengan Google buat coba lagi."
+        : "Login Google gagal (" + error + "). Tap tombol Masuk dengan Google buat coba lagi.");
+      return;
+    }
+    if (!stateTersimpan || state !== stateTersimpan) {
+      statusAkun("Login Google gagal diverifikasi. Tap tombol Masuk dengan Google buat coba lagi.");
+      return;
+    }
+    statusAkun("Memverifikasi login Google...");
+    try {
+      const r = await api("loginGoogleToken", { accessToken: accessToken });
+      akun = { token: r.sessionToken, user: r.user };
+      tandaiKunciAkun(r);
+      store.set("ab_session", akun);
+      renderAkun();
+      statusAkun("Berhasil masuk sebagai " + (r.user.name || r.user.email || "akun Google") +
+        ". Data tersinkron ke akunmu.");
+      await sinkronSekarang();
+      await unggahKunciLokalKeAkun();
+      renderOwnKey();
+    } catch (e) {
+      renderAkun();
+      statusAkun(e.message || "Login Google gagal. Coba lagi ya.");
+    }
+  })();
+  return true;
 }
 async function keluarAkun() {
   const token = akun && akun.token;
@@ -3567,7 +3566,8 @@ function jadwalkanSinkron() {
 // ----- mulai: ambil client ID, validasi sesi tersimpan -----
 renderAkun();
 siapkanLoginGoogle();
-if (akun && akun.token) {
+const hashLoginDitangani = prosesHashLoginGoogle();
+if (!hashLoginDitangani && akun && akun.token) {
   api("me", { sessionToken: akun.token }).then(async (r) => {
     akun.user = r.user;
     tandaiKunciAkun(r);
