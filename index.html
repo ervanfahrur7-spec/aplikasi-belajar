@@ -1432,6 +1432,8 @@ let activeChatId = "";
 // setelah pesan pertama terkirim, jadi tidak menumpuk.
 let chatBaruSementara = null;
 let tutorHistory = []; // diisi mulaiChatKosong() di bawah; deklarasi harus mendahului muatChats
+const gambarAiCache = {}; // url Pollinations -> objectURL hasil fetch (hindari muat ulang tiap render)
+const gambarAiJalan = {}; // url -> true selagi fetch+retry berjalan
 function mulaiChatKosong() {
   chatBaruSementara = buatChat([]);
   activeChatId = chatBaruSementara.id;
@@ -1920,8 +1922,8 @@ function renderTutor(ikutBawah, pesanBaru) {
     '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" +
     (m.img ? '<img alt="Foto soal" src="' + m.img + '">' : "") +
     (m.imgAi ? '<div class="gambar-ai"><div class="gambar-loading"><span class="titik-berpikir"></span>Lagi membuat gambar...</div>' +
-      '<img alt="Gambar buatan AI" src="' + esc(m.imgAi) + '" loading="lazy" ' +
-      'onload="this.parentNode.classList.add(\'siap\')" onerror="gambarAiGagal(this,' + i + ')"></div>' : "") +
+      '<img alt="Gambar buatan AI" data-gambar-ai="' + esc(m.imgAi) + '" data-idx="' + i + '" ' +
+      'onload="this.parentNode.classList.add(\'siap\')"></div>' : "") +
     esc(m.role === "user" ? m.text : bersihkanTeks(m.text)) +
     (m.role !== "user"
       ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
@@ -1941,6 +1943,7 @@ function renderTutor(ikutBawah, pesanBaru) {
     : "";
   if (ikutBawah) requestAnimationFrame(() => scrollChatBawah(true));
   else { if (pesanBaru) adaPesanBaru = true; perbaruiTombolScroll(); }
+  jadwalMuatGambarAi();
 }
 async function sendTutor(textOverride) {
   const text = (textOverride || $("tutorInput").value).trim();
@@ -3296,7 +3299,7 @@ function quizRankHtml() {
 function urlGambarAi(deskripsi, seed) {
   const prompt = deskripsi + ", clean detailed illustration, vibrant colors";
   return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
-    "?width=1024&height=1024&seed=" + seed + "&nologo=true";
+    "?width=768&height=768&seed=" + seed + "&nologo=true";
 }
 function buatGambarDariInput() {
   const deskripsi = $("tutorInput").value.trim()
@@ -3319,6 +3322,48 @@ function buatGambarAi(deskripsi, teksPengguna) {
     imgAi: urlGambarAi(deskripsi, Math.floor(Math.random() * 1000000)),
     promptGambar: deskripsi });
   selesaiChatTujuan(chatTujuan, ikut);
+}
+// Layanan gambar gratis sering balas 503 (lagi penuh) untuk prompt baru, jadi
+// gambar dimuat lewat fetch dengan coba-ulang otomatis sampai ~60 detik.
+// Dulu <img loading="lazy"> sekali muat: kena 503 langsung gagal / spinner terus.
+function jadwalMuatGambarAi() {
+  document.querySelectorAll("img[data-gambar-ai]").forEach((img) => {
+    const url = img.getAttribute("data-gambar-ai");
+    if (gambarAiCache[url]) { if (img.src !== gambarAiCache[url]) img.src = gambarAiCache[url]; return; }
+    if (!gambarAiJalan[url]) muatGambarAi(url, Number(img.getAttribute("data-idx")));
+  });
+}
+async function muatGambarAi(url, i) {
+  gambarAiJalan[url] = true;
+  const batas = Date.now() + 60000;
+  const jeda = [4000, 8000, 12000, 15000];
+  for (let coba = 0; ; coba++) {
+    try {
+      const ctrl = new AbortController();
+      const sisa = Math.max(5000, batas - Date.now());
+      const timer = setTimeout(() => ctrl.abort(), sisa);
+      const r = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const blob = await r.blob();
+      if (!blob.type.startsWith("image/")) throw new Error("bukan gambar");
+      gambarAiCache[url] = URL.createObjectURL ? URL.createObjectURL(blob) : url;
+      document.querySelectorAll("img[data-gambar-ai]").forEach((img) => {
+        if (img.getAttribute("data-gambar-ai") === url) img.src = gambarAiCache[url];
+      });
+      break;
+    } catch {
+      if (coba >= jeda.length || Date.now() + jeda[coba] > batas) {
+        document.querySelectorAll("img[data-gambar-ai]").forEach((img) => {
+          if (img.getAttribute("data-gambar-ai") === url)
+            gambarAiGagal(img, Number(img.getAttribute("data-idx")));
+        });
+        break;
+      }
+      await new Promise((res) => setTimeout(res, jeda[coba]));
+    }
+  }
+  delete gambarAiJalan[url];
 }
 function gambarAiGagal(img, i) {
   const wrap = img.parentNode;
