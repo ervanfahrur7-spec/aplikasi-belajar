@@ -438,11 +438,6 @@
     <input id="fotoSoalInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onFotoSoal(this)">
     <input id="fotoGaleriInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
     <div id="fotoErr" class="err"></div>
-    <div class="fitur">
-      <button onclick="showView('diskusi')"><span class="judul">Diskusi temen</span><span class="isi">Grup, telponan, kuis bareng</span></button>
-      <button onclick="showView('flashcard')"><span class="judul">Flashcard</span><span class="isi">Hafalan kartu bolak-balik</span></button>
-      <button onclick="showView('fokus')"><span class="judul">Mode fokus</span><span class="isi">Pomodoro + target harian</span></button>
-    </div>
     <div class="card" id="homeTarget"></div>
     <div class="card ownkey">
       <div class="row" style="align-items:center">
@@ -2161,8 +2156,6 @@ function fcMark(known) {
     fcRaya = semuaHafal;
     renderFlashcards();
     if (semuaHafal) fcConfetti();
-    else if (terakhir) alert("Kartu terakhir selesai. Hafal " +
-      set.known.filter(Boolean).length + " dari " + set.cards.length + " kartu.");
   };
   const drag = document.querySelector(".fc-drag");
   if (drag && !fcReduced()) {
