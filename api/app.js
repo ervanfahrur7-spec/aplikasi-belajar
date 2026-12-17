@@ -101,10 +101,10 @@ function roomCode() {
   return c;
 }
 const clean = (s, max) => String(s == null ? "" : s).trim().slice(0, max || 500);
-function fail(res, status, message) {
+function fail(res, status, message, extra) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json");
-  res.end(JSON.stringify({ ok: false, error: message }));
+  res.end(JSON.stringify(Object.assign({ ok: false, error: message }, extra || {})));
 }
 function ok(res, data) {
   res.statusCode = 200;
@@ -156,6 +156,29 @@ async function appendMessage(code, msg) {
 const aiProvider = (body) => (body && body.provider === "gemini" ? "gemini" : "groq");
 const aiDeep = (body) => Boolean(body && body.deep);
 const aiFallback = (body) => Boolean(body && body.fallbackGroq);
+const aiCepat = (body) => Boolean(body && body.cepat) && !aiDeep(body);
+// Model Gemini yang boleh dipilih pengguna dari aplikasi (body.geminiModel).
+// Model lain yang dikirim frontend tidak dipakai; jatuh ke bawaan/env,
+// supaya aplikasi tidak bisa disuruh memanggil model sembarangan.
+const MODEL_GEMINI_DIIZINKAN = ["gemini-3.8-flash", "gemini-4-hydrogen"];
+const NAMA_MODEL_GEMINI = {
+  "gemini-3.8-flash": "Gemini 3.8 Flash",
+  "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+};
+function modelGemini(body) {
+  const dipilih = body && typeof body.geminiModel === "string" ? body.geminiModel.trim() : "";
+  if (MODEL_GEMINI_DIIZINKAN.includes(dipilih)) return dipilih;
+  return (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+}
+// Soal ringan: pendek, bukan soal sulit, mode penjelasan biasa -> token kecil.
+function tandaiCepat(body, teks, mode) {
+  if (aiDeep(body) || (mode && mode !== "jelaskan")) return false;
+  const t = String(teks || "").trim();
+  if (!t || t.length > 220 || deteksiSoalSulit(t, body && body.subject)) return false;
+  if ((t.match(/\?/g) || []).length > 1) return false;
+  body.cepat = true;
+  return true;
+}
 
 // Deteksi soal sulit: otomatis pakai berpikir mendalam walau toggle mati,
 // supaya soal hitungan/pembuktian tidak dijawab asal cepat. Soal ringan
@@ -196,7 +219,103 @@ const CATATAN_DEEP_AUTO = {
   zh: "\n\n注：这道题看起来较难，已自动使用深度思考模式，以便回答更仔细。",
 };
 
-async function groqKey(ownKey, sessionToken) {
+
+// ---------- jatah AI bersama per perangkat ----------
+// Orang awam tidak perlu ambil API key: kunci bersama tetap di server,
+// tiap perangkat dapat jatah harian (bawaan 100, foto soal hitung 2;
+// batas per IP bawaan 300). Kunci sendiri (Groq/Gemini, lokal atau
+// akun) tidak kena jatah ini,
+// dan jawaban dari cache frontend tidak pernah sampai ke sini.
+// Ada Upstash: hitungan disimpan di Redis (pasti, TTL sampai besok
+// tengah malam WIB). Tanpa Upstash: hitungan memori server
+// per perangkat + per IP, digabung klaim hitungan lokal frontend
+// (ambil yang terbesar) — sifatnya perkiraan, UI bilang begitu.
+const JATAH_BATAS = Math.min(500, Math.max(1,
+  Number(process.env.JATAH_AI_PER_DEVICE) || 100));
+const JATAH_IP_BATAS = Math.min(5000, Math.max(JATAH_BATAS,
+  Number(process.env.JATAH_AI_PER_IP) || JATAH_BATAS * 3));
+const memJatah = new Map(); // kunci -> { n, exp }
+function tanggalWIB(ts) {
+  return new Date(ts + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function detikSampaiBesokWIB(ts) {
+  const d = new Date(ts + 7 * 3600 * 1000);
+  const besok = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - 7 * 3600 * 1000;
+  return Math.max(60, Math.ceil((besok - ts) / 1000));
+}
+const hashJatah = (x) => crypto.createHash("sha256").update(String(x)).digest("hex").slice(0, 32);
+function kunciJatah(body) {
+  const tgl = tanggalWIB(now());
+  const dev = typeof body.deviceId === "string" && /^[A-Za-z0-9_-]{16,80}$/.test(body.deviceId)
+    ? body.deviceId : "tanpa-id:" + (body._ip || "tanpa-ip");
+  return {
+    device: "ab:jatah:" + tgl + ":" + hashJatah(dev),
+    ip: body._ip ? "ab:jatah-ip:" + tgl + ":" + hashJatah(body._ip) : null,
+  };
+}
+function pesanJatahHabis(body) {
+  const b = body && body.bahasa === "en" ? "en" : body && body.bahasa === "zh" ? "zh"
+    : body && body.bahasa === "ms" ? "ms" : "id";
+  if (b === "ms")
+    return "Sembang percuma hari ini sudah habis. Esok akan terisi semula. Kalau nak sambung sekarang, ada pilihan dalam Tetapan lanjutan.";
+  return b === "en"
+    ? "Free chats are used up today. They refill tomorrow. Want to keep going now? There is an option in Advanced settings."
+    : b === "zh"
+    ? "今日免费对话已用完，明天会自动恢复。想现在继续的话，高级设置里有选项。"
+    : "Chat gratis hari ini sudah habis. Besok terisi lagi ya. Kalau mau lanjut sekarang, ada pilihan di Pengaturan lanjutan.";
+}
+async function bacaJatah(body) {
+  const k = kunciJatah(body);
+  const lokal = Math.min(JATAH_BATAS, Math.max(0, Math.floor(Number(body.jatahLokal) || 0)));
+  let device = 0, ip = 0;
+  if (USE_UPSTASH) {
+    const hasil = await redisPipeline([["GET", k.device]].concat(k.ip ? [["GET", k.ip]] : []));
+    device = Number(hasil[0]) || 0;
+    ip = k.ip ? Number(hasil[1]) || 0 : 0;
+  } else {
+    const t = now();
+    if (memJatah.size > 5000)
+      for (const [kk, v] of memJatah) if (v.exp <= t) memJatah.delete(kk);
+    const d = memJatah.get(k.device);
+    device = d && d.exp > t ? d.n : 0;
+    const i = k.ip ? memJatah.get(k.ip) : null;
+    ip = i && i.exp > t ? i.n : 0;
+  }
+  // Klaim lokal frontend hanya boleh menaikkan hitungan (mis. server
+  // restart / pindah instance), tidak pernah menurunkannya.
+  return { k, device: Math.max(device, lokal), ip };
+}
+function infoJatah(terpakai) {
+  return { terpakai, batas: JATAH_BATAS,
+    sisa: Math.max(0, JATAH_BATAS - terpakai), pasti: USE_UPSTASH };
+}
+// Cek sebelum memanggil AI bersama; lempar 429 ramah bila habis.
+async function cekJatahBersama(body, biaya) {
+  const { device, ip } = await bacaJatah(body);
+  if (device + biaya > JATAH_BATAS || ip + biaya > JATAH_IP_BATAS)
+    throw { status: 429, jatahHabis: true, jatah: infoJatah(device),
+      message: pesanJatahHabis(body) };
+}
+// Catat setelah AI bersama benar-benar menjawab (gagal = tidak berkurang).
+async function catatJatahBersama(body, biaya) {
+  const { k, device, ip } = await bacaJatah(body);
+  const baru = device + biaya;
+  const ttl = detikSampaiBesokWIB(now());
+  if (USE_UPSTASH) {
+    const perintah = [["INCRBY", k.device, String(baru - (Number(await redisPipeline([["GET", k.device]]).then((r) => r[0])) || 0) || biaya)],
+      ["EXPIRE", k.device, String(ttl)]];
+    if (k.ip) perintah.push(["INCRBY", k.ip, String(biaya)], ["EXPIRE", k.ip, String(ttl)]);
+    await redisPipeline(perintah);
+  } else {
+    const exp = now() + ttl * 1000;
+    memJatah.set(k.device, { n: baru, exp });
+    if (k.ip) memJatah.set(k.ip, { n: ip + biaya, exp });
+  }
+  body._jatah = infoJatah(baru);
+  return body._jatah;
+}
+
+async function groqKeyInfo(ownKey, sessionToken) {
   const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
   if (userKey && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
     throw { status: 400, message: "Kunci AI sendiri tidak valid. Periksa lagi kunci Groq kamu di menu Otak AI & kunci sendiri." };
@@ -205,6 +324,7 @@ async function groqKey(ownKey, sessionToken) {
   // pemilik akun, tidak pernah dikirim kembali ke frontend.
   const accountKey = userKey ? "" : await accountKeyFor(sessionToken, "groq");
   const key = userKey || accountKey || process.env.GROQ_API_KEY || "";
+  const bersama = !userKey && !accountKey;
   if (!key) {
     throw {
       status: 503,
@@ -212,7 +332,10 @@ async function groqKey(ownKey, sessionToken) {
         "Tutor AI belum aktif: masukkan kunci Groq gratis kamu sendiri di menu Otak AI & kunci sendiri.",
     };
   }
-  return key;
+  return { key, bersama };
+}
+async function groqKey(ownKey, sessionToken) {
+  return (await groqKeyInfo(ownKey, sessionToken)).key;
 }
 
 async function geminiKey(ownKey, sessionToken) {
@@ -230,8 +353,9 @@ async function geminiKey(ownKey, sessionToken) {
   return key;
 }
 
-async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken, deep) {
-  const key = await groqKey(ownKey, sessionToken);
+async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken, deep, cepat, body, biaya, maxTokens) {
+  const { key, bersama } = await groqKeyInfo(ownKey, sessionToken);
+  if (bersama && body) await cekJatahBersama(body, biaya || 1);
   const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   let res;
   try {
@@ -244,7 +368,7 @@ async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken, deep) {
         // Berpikir mendalam: reasoning penuh + ruang jawaban lebih besar.
         // Mode biasa: reasoning ringan biar cepat dan hemat kuota.
         reasoning_effort: deep ? "high" : "low",
-        max_tokens: deep ? 6144 : 2048,
+        max_tokens: deep ? 5120 : cepat ? 700 : (maxTokens || 1536),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -263,23 +387,27 @@ async function askGroq(systemPrompt, userPrompt, ownKey, sessionToken, deep) {
     throw { status: 502, message: "Groq menolak permintaan (" + res.status + "). " + t.slice(0, 200) };
   }
   const data = await res.json();
+  if (bersama && body) await catatJatahBersama(body, biaya || 1);
   return (data.choices && data.choices[0] && data.choices[0].message.content) || "";
 }
 
 // Panggil Gemini API (generativelanguage.googleapis.com). parts: array part
 // Gemini ({text} / {inlineData:{mimeType,data}}).
-async function askGemini(systemPrompt, parts, ownKey, sessionToken, deep) {
+async function askGemini(systemPrompt, parts, ownKey, sessionToken, deep, cepat, modelPilihan, maxTokens) {
   const key = await geminiKey(ownKey, sessionToken);
-  const model = (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+  const model = MODEL_GEMINI_DIIZINKAN.includes(modelPilihan)
+    ? modelPilihan
+    : (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+  const namaModel = NAMA_MODEL_GEMINI[model] || model;
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
     encodeURIComponent(model) + ":generateContent";
   const buatBody = (pakaiThinking) => {
     const generationConfig = {
       temperature: deep ? 0.5 : 0.6,
-      maxOutputTokens: deep ? 12288 : 4096,
+      maxOutputTokens: deep ? 8192 : cepat ? 1024 : (maxTokens || 3072),
     };
     // Berpikir mendalam: thinking budget besar bila model/API mendukungnya.
-    if (deep && pakaiThinking) generationConfig.thinkingConfig = { thinkingBudget: 24576 };
+    if (deep && pakaiThinking) generationConfig.thinkingConfig = { thinkingBudget: 16384 };
     return JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: "user", parts }],
@@ -302,7 +430,7 @@ async function askGemini(systemPrompt, parts, ownKey, sessionToken, deep) {
     // Model yang tidak mendukung thinkingConfig: coba sekali lagi tanpa itu.
     if (deep && attempt === 0 && res.status === 400 && /thinking/i.test(t)) continue;
     if (res.status === 429)
-      throw { status: 502, gemini: true, quota: true, message: "Kuota Gemini gratis kamu lagi habis/terlalu ramai (kuota gratisnya memang kecil, sekitar 20 chat per hari untuk model Flash). Tunggu sampai kuota pulih, atau pindah ke Groq di menu Otak AI." };
+      throw { status: 502, gemini: true, quota: true, message: "Kuota gratis " + namaModel + " kamu lagi habis/terlalu ramai (kuota gratisnya memang kecil, sekitar 20 chat per hari). Tunggu sampai kuota pulih, ganti model Gemini di menu Otak AI, atau pindah ke Groq." };
     if (res.status === 400 && /api.?key/i.test(t))
       throw { status: 502, gemini: true, message: "Kunci Gemini ditolak. Periksa lagi kunci Gemini kamu di menu Otak AI & kunci sendiri (buat di aistudio.google.com/apikey)." };
     if (res.status === 401 || res.status === 403)
@@ -322,17 +450,18 @@ async function askGemini(systemPrompt, parts, ownKey, sessionToken, deep) {
 
 // Satu pintu untuk semua aksi AI teks. Mengembalikan { text, provider, note };
 // note terisi hanya bila fallback ke Groq benar-benar dipakai.
-async function askAI(systemPrompt, userPrompt, body) {
+async function askAI(systemPrompt, userPrompt, body, opsi) {
+  const maxTokens = opsi && Number(opsi.maxTokens) > 0 ? Number(opsi.maxTokens) : null;
   const deep = aiDeep(body);
   if (aiProvider(body) === "gemini") {
     try {
       const text = await askGemini(systemPrompt, [{ text: userPrompt }],
-        body.geminiKey, body.sessionToken, deep);
+        body.geminiKey, body.sessionToken, deep, aiCepat(body), modelGemini(body), maxTokens);
       return { text, provider: "gemini", note: "" };
     } catch (e) {
       if (!aiFallback(body)) throw e;
       try {
-        const text = await askGroq(systemPrompt, userPrompt, body.groqKey, body.sessionToken, deep);
+        const text = await askGroq(systemPrompt, userPrompt, body.groqKey, body.sessionToken, deep, aiCepat(body), body, 1, maxTokens);
         return { text, provider: "groq",
           note: "\n\nCatatan: Gemini lagi tidak bisa dipakai (" + (e.message || "error") +
             ") Jadi jawaban ini pakai Groq, karena mode otomatis pindah ke Groq kamu nyalakan." };
@@ -342,7 +471,7 @@ async function askAI(systemPrompt, userPrompt, body) {
       }
     }
   }
-  const text = await askGroq(systemPrompt, userPrompt, body.groqKey, body.sessionToken, deep);
+  const text = await askGroq(systemPrompt, userPrompt, body.groqKey, body.sessionToken, deep, aiCepat(body), body, 1, maxTokens);
   return { text, provider: "groq", note: "" };
 }
 
@@ -359,7 +488,7 @@ async function askAIVision(systemPrompt, userText, imageDataUrl, body) {
     try {
       const text = await askGemini(systemPrompt,
         [{ text: userText }, { inlineData: { mimeType: cocok[1], data: cocok[2] } }],
-        body.geminiKey, body.sessionToken, deep);
+        body.geminiKey, body.sessionToken, deep, aiCepat(body), modelGemini(body));
       if (!text.trim())
         throw { status: 502, gemini: true, message: "Gemini tidak bisa membaca soal di foto itu. Coba foto lebih dekat, terang, dan tidak miring." };
       return { text, provider: "gemini", note: "" };
@@ -376,7 +505,8 @@ async function askAIVision(systemPrompt, userText, imageDataUrl, body) {
 }
 
 async function askGroqVision(systemPrompt, userText, imageDataUrl, body, deep) {
-  const key = await groqKey(body.groqKey, body.sessionToken);
+  const { key, bersama } = await groqKeyInfo(body.groqKey, body.sessionToken);
+  if (bersama) await cekJatahBersama(body, 2);
   const model = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
   let res;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -387,7 +517,7 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, body, deep) {
       body: JSON.stringify({
         model,
         temperature: 0.4,
-        max_tokens: deep ? 3000 : 1500,
+        max_tokens: deep ? 3000 : 1600,
         reasoning_effort: deep ? "high" : "none",
         messages: [
           { role: "system", content: systemPrompt },
@@ -419,6 +549,7 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, body, deep) {
   const reply = (data.choices && data.choices[0] && data.choices[0].message.content) || "";
   if (!reply.trim())
     throw { status: 502, message: "Tutor AI tidak bisa membaca soal di foto itu. Coba foto lebih dekat, terang, dan tidak miring." };
+  if (bersama) await catatJatahBersama(body, 2);
   return reply;
 }
 
@@ -441,41 +572,89 @@ const LEVEL_PROMPT = {
 
 // Bahasa jawaban mengikuti pilihan bahasa aplikasi (payload.bahasa dari frontend).
 const bahasaJawaban = (body) =>
-  body && body.bahasa === "en" ? "en" : body && body.bahasa === "zh" ? "zh" : "id";
+  body && body.bahasa === "en" ? "en" : body && body.bahasa === "zh" ? "zh"
+  : body && body.bahasa === "ms" ? "ms" : "id";
 const BAHASA_PROMPT = {
-  id: " Jawab dalam Bahasa Indonesia yang jelas dan ramah.",
-  en: " Answer in clear, friendly English, even if the student writes in Indonesian.",
-  zh: " 请用简体中文清楚、友好地回答，即使学生用印尼语提问。",
+  id: " BAHASA JAWABAN WAJIB: Bahasa Indonesia penuh, jelas dan ramah. Semua judul bagian, langkah, contoh, dan jawaban akhir dalam Bahasa Indonesia.",
+  en: " MANDATORY ANSWER LANGUAGE: English only. Write the ENTIRE reply in clear, friendly English - every heading, step, example, question, explanation and final answer - even if the student writes in Indonesian and even though these instructions are partly in Indonesian. Do not mix in Indonesian words or sentences (proper nouns and subject terms that have no English equivalent are the only exception).",
+  zh: " 回答语言强制要求：只用简体中文。整个回复必须全部用清楚、友好的简体中文，包括所有标题、步骤、例子、提问、讲解和最终答案，即使学生用印尼语提问、即使这些指令部分是印尼语。不要混入印尼语词语或句子（专有名词和没有中文对应词的学科术语除外）。",
+  ms: " BAHASA JAWAPAN WAJIB: Bahasa Melayu Malaysia penuh, jelas dan mesra. Semua tajuk bahagian, langkah, contoh, penerangan dan jawapan akhir dalam Bahasa Melayu Malaysia (gunakan perkataan Malaysia seperti 'anda', 'boleh', 'maklumat', 'penerangan'), bukan Bahasa Indonesia.",
 };
+// Instruksi bahasa ditaruh di AWAL dan diulang di AKHIR system prompt:
+// satu kalimat di tengah prompt berbahasa Indonesia kalah oleh konteksnya,
+// model jadi tetap menjawab bahasa Indonesia.
+const bahasaAwal = (body) => BAHASA_PROMPT[bahasaJawaban(body)].trim() + " ";
+const bahasaAkhir = (body) => BAHASA_PROMPT[bahasaJawaban(body)];
 const STRUKTUR_PROMPT =
-  " FORMAT JAWABAN (wajib, biar tidak bikin pusing): " +
-  "paragraf pendek saja, maksimal 2 kalimat per paragraf, lalu baris kosong antarparagraf. " +
-  "JANGAN membuat dinding teks panjang. Satu ide per paragraf. " +
-  "Kalau ada langkah pengerjaan, tulis langkah bernomor (1. 2. 3.), SATU langkah satu baris, " +
-  "tiap langkah singkat: apa yang dilakukan + hasil/rumusnya, alasan cukup sepotong kalimat. " +
-  "Pakai judul bagian singkat hanya bila jawaban panjang, contoh 'Cara mengerjakan:' atau 'Contoh:' di baris sendiri. " +
-  "Mulai langsung dari inti jawaban 1 kalimat, jangan basa-basi panjang. " +
-  "Contoh dan kesalahan umum cukup bila benar-benar membantu, masing-masing maksimal 2 kalimat. " +
-  "Untuk soal hitungan: tampilkan substitusi angka di langkahnya, lalu verifikasi diri sebelum final " +
-  "(substitusi balik atau cara lain, cek satuan dan kewajaran hasil; bila tidak cocok perbaiki dulu), " +
-  "tulis baris ceknya singkat, dan akhiri dengan baris terpisah 'Jawaban akhir: ...' (sesuaikan bahasa jawaban). " +
-  "Bahasa sederhana sesuai tingkat siswa, kalimat pendek, hindari istilah rumit tanpa penjelasan. " +
-  "Sesuaikan panjang dengan sulitnya soal: soal mudah cukup beberapa baris, jangan bertele-tele. " +
-  "Khusus mode kuis/latihan/flashcard, ikuti format mode itu dan tetap beri baris kosong antarsoal/kartu.";
+  " FORMAT (wajib): paragraf pendek maks 2 kalimat, baris kosong antarparagraf, satu ide per paragraf, jangan dinding teks. " +
+  "Langkah pengerjaan bernomor (1. 2. 3.), satu langkah satu baris: yang dilakukan + hasil/rumus, alasan sepotong kalimat. " +
+  "Judul bagian singkat hanya bila jawaban panjang. Mulai dari inti jawaban 1 kalimat, tanpa basa-basi. " +
+  "Contoh/kesalahan umum hanya bila membantu, maks 2 kalimat. " +
+  "Soal hitungan: tampilkan substitusi angka, verifikasi diri sebelum final (substitusi balik/cara lain, cek satuan & kewajaran; perbaiki bila tak cocok), " +
+  "tulis ceknya singkat, akhiri baris terpisah 'Jawaban akhir: ...' (sesuai bahasa jawaban). " +
+  "Bahasa sederhana sesuai tingkat siswa. Panjang sesuaikan sulitnya soal: soal mudah cukup beberapa baris. " +
+  "Mode kuis/latihan/flashcard ikuti format mode itu, tetap beri baris kosong antarsoal/kartu.";
 const DEEP_PROMPT =
   " Mode berpikir mendalam aktif: analisis soal dari beberapa sudut pandang sebelum menjawab, " +
   "pertimbangkan cara alternatif dan pilih yang paling mudah dipahami siswa, jelaskan kenapa cara itu bekerja, " +
   "verifikasi jawaban akhir dengan cara lain (misalnya substitusi balik atau perkiraan kasar), " +
   "dan tutup dengan satu soal latihan serupa yang lebih ringan plus petunjuknya (tanpa jawaban) agar siswa mencoba sendiri.";
 
+const ADAPTIF_PROMPT =
+  " ADAPTIF: sesuaikan kedalaman dengan pertanyaan. Siswa baru mulai: dari pengertian dasar. " +
+  "Siswa memakai istilah lanjutan/menanyakan mekanisme: langsung lebih dalam, jangan ulang dasar yang sudah dikuasai. " +
+  "Materi konsep: satu contoh sehari-hari + satu analogi singkat, akhiri SATU pertanyaan cek ringan. " +
+  "Soal hitungan/PR: pertanyaan cek mengikuti aturan mode saja.";
+function preferensiBelajar(body) {
+  const teks = [body && body.message].concat(
+    (Array.isArray(body && body.history) ? body.history : [])
+      .filter((h) => h.role === "user").slice(-6).map((h) => String(h.text || "").slice(0, 300)))
+    .join(" ").toLowerCase();
+  const pref = [];
+  if (/(singkat|ringkas|pendek aja|jangan panjang|to the point)/.test(teks))
+    pref.push("siswa suka jawaban singkat: utamakan inti dan contoh pendek");
+  if (/(langkah|detail|runtut|pelan-pelan|step by step)/.test(teks))
+    pref.push("siswa suka langkah detail: uraikan langkahnya satu per satu");
+  if (/(contoh|misalnya|kasih contoh)/.test(teks))
+    pref.push("siswa suka contoh: selalu sertakan contoh konkret");
+  if (/(analogi|ibarat|seperti apa)/.test(teks))
+    pref.push("siswa suka analogi: pakai perumpamaan sehari-hari");
+  return pref.length ? " Preferensi belajar siswa dari percakapan ini: " + pref.join("; ") + "." : "";
+}
 function tutorSystem(subject, level, mode, body) {
-  return "Kamu tutor belajar untuk siswa tingkat " + level +
+  return bahasaAwal(body) + "Kamu tutor belajar untuk siswa tingkat " + level +
     ", pelajaran " + subject + ". " + (LEVEL_PROMPT[level] || LEVEL_PROMPT.SMA) +
-    BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT +
+    STRUKTUR_PROMPT +
     " Kalau siswa bilang belum paham, jangan mengulang penjelasan yang sama: pakai contoh atau cara pandang yang berbeda, lebih sederhana, lalu cek lagi. " +
     "Sesekali saja (tidak setiap pesan, kira-kira setelah penjelasan materi yang penting) akhiri dengan satu pertanyaan cek singkat untuk memastikan siswa paham. " +
     "Kalau pertanyaan siswa kurang jelas, tanyakan klarifikasi singkat daripada mengarang. " +
-    MODE_PROMPT[mode] + (aiDeep(body) ? DEEP_PROMPT : "");
+    MODE_PROMPT[mode] + ADAPTIF_PROMPT + preferensiBelajar(body) +
+    (aiCepat(body) ? " Ini pertanyaan ringan: jawab ringkas dan langsung, maksimal sekitar 150 kata, tanpa pertanyaan cek tambahan." : "") +
+    (aiDeep(body) ? DEEP_PROMPT : "") + bahasaAkhir(body);
+}
+
+
+// Riwayat ringkas hemat token: pesan terakhir saja yang dikirim penuh
+// (dipotong per pesan), yang lebih lama cukup jadi daftar topik. Deep
+// dapat jendela lebih besar karena soal susah butuh konteks lebih.
+function riwayatRingkas(semuaHistory, deep) {
+  const arr = (Array.isArray(semuaHistory) ? semuaHistory : [])
+    .filter((h) => h && h.text);
+  const ambil = deep ? 16 : 10;
+  const terakhir = arr.slice(-ambil);
+  let histText = terakhir
+    .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") +
+      clean(h.text, h.role === "user" ? 500 : 350))
+    .join("\n");
+  const batas = deep ? 7000 : 4200;
+  if (histText.length > batas) histText = histText.slice(-batas);
+  const topikLama = arr.slice(0, Math.max(0, arr.length - ambil))
+    .filter((h) => h.role === "user")
+    .map((h) => clean(h.text, 70)).filter(Boolean).slice(-5);
+  const ringkasTopik = topikLama.length
+    ? "Topik yang sudah dibahas sebelumnya: " + topikLama.join("; ") + ".\n"
+    : "";
+  return { histText, ringkasTopik };
 }
 
 // ---------- kuis ----------
@@ -859,7 +1038,10 @@ async function handle(body) {
     return {
       storage: USE_UPSTASH ? "upstash" : "memory",
       aiConfigured: Boolean(process.env.GROQ_API_KEY),
-      geminiModel: (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim(),
+      geminiModel: modelGemini(null),
+      geminiModels: MODEL_GEMINI_DIIZINKAN,
+      jatahBatas: JATAH_BATAS,
+      jatahPasti: USE_UPSTASH,
     };
   }
 
@@ -935,27 +1117,16 @@ async function handle(body) {
     const mode = MODE_PROMPT[body.mode] ? body.mode : "jelaskan";
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
     const autoDeep = deepOtomatis(body, body.message, subject);
-    // Konteks: 30 pesan terakhir, tapi tiap pesan dipotong dan total dibatasi
-    // supaya token tidak membengkak; pesan lama diringkas jadi daftar topik.
-    const semuaHistory = Array.isArray(body.history) ? body.history : [];
-    const history = semuaHistory.slice(-30);
-    let histText = history
-      .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") + clean(h.text, 700))
-      .join("\n");
-    if (histText.length > 9000) histText = histText.slice(-9000);
-    const topikLama = semuaHistory.slice(0, -30)
-      .filter((h) => h.role === "user")
-      .map((h) => clean(h.text, 80)).filter(Boolean).slice(-6);
-    const ringkasTopik = topikLama.length
-      ? "Topik yang sudah dibahas sebelumnya di percakapan ini: " + topikLama.join("; ") + ".\n"
-      : "";
-    const system = tutorSystem(subject, level, mode, body) + PLAIN;
+    const cepat = !autoDeep && tandaiCepat(body, body.message, mode);
+    // Konteks ringkas hemat token (lihat riwayatRingkas).
+    const { histText, ringkasTopik } = riwayatRingkas(body.history, aiDeep(body));
+    const system = tutorSystem(subject, level, mode, body) + PLAIN + bahasaAkhir(body);
     const user = ringkasTopik + (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") +
       "Pertanyaan siswa sekarang:\n" + clean(body.message, 4000);
     const hasil = await askAI(system, user, body);
     return { reply: cleanReply(hasil.text) + hasil.note +
       (autoDeep ? CATATAN_DEEP_AUTO[bahasaJawaban(body)] : ""),
-      provider: hasil.provider, deepAuto: autoDeep };
+      provider: hasil.provider, deepAuto: autoDeep, cepat };
   }
 
   if (action === "fotoSoal") {
@@ -963,14 +1134,16 @@ async function handle(body) {
     const level = clean(body.level, 30) || "SMA";
     const note = clean(body.note, 1000);
     const autoDeep = deepOtomatis(body, note + " " + subject, subject);
-    const system =
+    const system = bahasaAwal(body) +
       "Kamu tutor belajar untuk siswa tingkat " + level +
-      ", pelajaran " + subject + ". Baca soal pada gambar, tulis ulang bunyi soalnya secara singkat, " +
-      "lalu jawab langkah demi langkah dengan penjelasan alasannya sampai jawaban akhir. " +
+      ", pelajaran " + subject + ". Baca gambar dengan teliti: periksa semua angka, simbol, satuan, dan pilihan jawaban sebelum menjawab. " +
+      "Mulai dengan bagian 'Yang terbaca:' berisi bunyi soal persis seperti di foto (singkat saja). " +
+      "Kalau ada BANYAK soal dalam satu foto, jawab semuanya BERURUTAN sesuai nomornya: untuk tiap soal tulis 'Soal 1:', 'Soal 2:', dan seterusnya, masing-masing dengan yang terbaca, langkah singkat, dan jawaban akhirnya, jangan ada yang terlewat atau tertukar. " +
+      "Lalu jawab langkah demi langkah dengan penjelasan alasannya sampai jawaban akhir. " +
       "Kalau gambar buram atau soalnya tidak terbaca, katakan terus terang bagian mana yang tidak terbaca " +
       "dan minta foto yang lebih jelas, jangan mengarang soal. " +
-      (LEVEL_PROMPT[level] || "") + BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT +
-      (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN;
+      (LEVEL_PROMPT[level] || "") + STRUKTUR_PROMPT +
+      (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN + bahasaAkhir(body);
     const user = note
       ? "Ini foto soalku. Catatan tambahan: " + note
       : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
@@ -987,10 +1160,11 @@ async function handle(body) {
     if (!topic) throw { status: 400, message: "Tulis dulu materi atau topik flashcard-nya." };
     const count = [5, 8, 10, 15].includes(Number(body.count)) ? Number(body.count) : 8;
     const system =
-      "Kamu pembuat flashcard hafalan berbahasa Indonesia untuk siswa tingkat " + level +
+      bahasaAwal(body) + "Kamu pembuat flashcard hafalan untuk siswa tingkat " + level +
       ", pelajaran " + subject + ". Sisi depan berisi pertanyaan/istilah singkat, sisi belakang jawaban ringkas. " +
       "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
-      '[{"depan":"pertanyaan","belakang":"jawaban"}]';
+      '[{"depan":"pertanyaan","belakang":"jawaban"}]' +
+      " Isi depan dan belakang kartu mengikuti bahasa jawaban wajib di atas." + bahasaAkhir(body);
     const hasil = await askAI(system,
       "Buat " + count + " flashcard dari materi/topik ini:\n" + topic, body);
     const reply = hasil.text;
@@ -1005,6 +1179,473 @@ async function handle(body) {
       .slice(0, 20);
     if (!cards.length) throw { status: 502, message: "Tutor AI tidak mengembalikan flashcard yang valid. Coba lagi." };
     return { cards, provider: hasil.provider, note: hasil.note };
+  }
+
+if (action === "rangkumDokumen") {
+    const teks = clean(body.teks, 20000);
+    if (teks.length < 80) throw { status: 400, message: "Teks dokumennya kependekan. Tempel isi yang lebih lengkap ya." };
+    const system = bahasaAwal(body) + "Kamu tutor belajar. Rangkum dokumen siswa jadi poin-poin penting yang gampang dihafal, " +
+      "lalu buat 5 soal pilihan ganda (A-D) dari isi dokumen dengan kunci jawaban + pembahasan singkat di paling bawah. " +
+      "Format: judul 'Ringkasan:' lalu poin-poin, baris kosong, judul 'Soal latihan:' lalu soal bernomor, " +
+      "terakhir judul 'Kunci jawaban:' (judul-judul itu diterjemahkan ke bahasa jawaban wajib)." + PLAIN + bahasaAkhir(body);
+    const hasil = await askAI(system, "Isi dokumen:\n" + teks, body);
+    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
+  }
+
+  if (action === "tanyaDataExcel") {
+    // Hanya ringkasan + contoh baris dari frontend, bukan file utuh.
+    const pertanyaan = clean(body.pertanyaan, 500) ||
+      "Ringkaskan data ini, sebutkan pola penting, dan beri saran tindak lanjut.";
+    const ringkasan = clean(body.ringkasan, 7000);
+    if (ringkasan.length < 20)
+      throw { status: 400, message: "Datanya belum terbaca. Upload atau tempel tabelnya dulu ya." };
+    const system = bahasaAwal(body) +
+      "Kamu analis data untuk orang awam dan pekerja kantoran. Jawab pertanyaan pengguna " +
+      "berdasarkan ringkasan data tabel berikut. Sebut angka penting dari statistik yang ada, " +
+      "jangan mengarang data di luar ringkasan, dan bila datanya kurang untuk menjawab, bilang apa adanya. " +
+      "Akhiri dengan saran tindak lanjut yang praktis." + PLAIN + bahasaAkhir(body);
+    const hasil = await askAI(system,
+      "Pertanyaan: " + pertanyaan + "\n\nRingkasan data:\n" + ringkasan, body);
+    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
+  }
+
+  if (action === "asistenKerja") {
+    // Satu asisten teks per jenis pengguna. Instruksi per jenis ditentukan
+    // server (whitelist), bukan dari frontend. Hasilnya teks siap salin;
+    // tidak membuat video/audio dan tidak membalas WhatsApp otomatis.
+    const INSTRUKSI_KERJA = {
+      email: "Buat draf email profesional yang siap kirim: subjek, salam pembuka, isi singkat dan jelas, penutup sopan. Sesuaikan nada dengan pilihan pengguna.",
+      meeting: "Rangkum catatan meeting jadi: ringkasan singkat, keputusan penting, daftar tindak lanjut (siapa mengerjakan apa bila disebut), dan hal yang belum jelas.",
+      rumusExcel: "Beri rumus Excel/Google Sheets yang tepat untuk kebutuhan pengguna. Tulis rumusnya apa adanya, jelaskan arti tiap bagian dengan bahasa sederhana, dan beri contoh pemakaian dengan kolom yang disebut pengguna. Bila perlu kolom bantu, sebutkan.",
+      ideKonten: "Beri 7 ide konten yang segar dan bisa langsung dibuat untuk platform yang disebut: judul/hook, garis besar isi, dan ajakan interaksi. Hindari ide yang terlalu umum.",
+      skripVideo: "Buat skrip video pendek siap rekam: hook 3 detik pertama, isi per bagian dengan perkiraan waktu, teks di layar, dan penutup dengan ajakan. Sesuaikan durasi dan gaya pengguna.",
+      caption: "Buat 3 pilihan caption siap salin untuk platform yang disebut, masing-masing dengan hashtag yang relevan (8-12 hashtag, campur yang ramai dan yang spesifik).",
+      jelaskanKode: "Jelaskan kode yang ditempel: tujuan keseluruhan, alur kerja per bagian penting, istilah sulit dengan bahasa sederhana, dan catatan risiko/perbaikan bila ada. Jangan menjalankan kode.",
+      cariBug: "Cari bug di kode yang ditempel: tunjukkan baris/bagian yang bermasalah, jelaskan penyebabnya, beri kode perbaikan lengkapnya, dan cara mengujinya. Bila kode terlihat benar, bilang apa adanya dan sebut dugaan lain.",
+      buatKode: "Buat kode sesuai kebutuhan dan bahasa yang disebut: kode lengkap yang bisa langsung dicoba, penjelasan singkat cara kerja dan cara menjalankannya, dan catatan batasannya.",
+      balasChat: "Buat balasan chat pelanggan yang ramah dan siap salin-tempel untuk toko pengguna. Jawab pertanyaan pelanggan dengan info yang diberikan; bila info kurang, buat balasan yang sopan sambil menanyakan yang kurang, jangan mengarang harga/stok.",
+      deskripsiProduk: "Buat deskripsi produk yang menjual tapi jujur: judul menarik, manfaat utama, spesifikasi/keunggulan dalam poin, dan ajakan membeli. Jangan mengarang klaim yang tidak disebut pengguna.",
+      captionJualan: "Buat 3 pilihan caption jualan siap salin untuk platform yang disebut, menonjolkan promo/keunggulan, dengan ajakan membeli yang jelas dan hashtag bila cocok untuk platformnya.",
+      resep: "Buat resep masakan praktis: bahan dengan takaran, langkah memasak bernomor yang jelas, perkiraan waktu, dan tips. Sesuaikan bahan yang ada, selera, pantangan, dan porsi pengguna.",
+      terjemahan: "Terjemahkan teks pengguna ke bahasa tujuan dengan nada yang diminta. Beri hasil terjemahannya saja, lalu bila ada ungkapan yang tidak harfiah, beri catatan singkat di bawahnya.",
+      diskusi: "Jadi teman diskusi yang enak diajak ngobrol: tanggapi topik dan pendapat pengguna, beri sudut pandang lain yang sehat, dan akhiri dengan satu pertanyaan lanjutan.",
+    };
+    const jenis = clean(body.jenis, 40);
+    if (!INSTRUKSI_KERJA[jenis])
+      throw { status: 400, message: "Jenis bantuan tidak dikenal. Pilih lagi dari daftar ya." };
+    const a = clean(body.a, 300), b = clean(body.b, 8000), c = clean(body.c, 300);
+    if (!a && !b)
+      throw { status: 400, message: "Isi dulu formnya ya, minimal satu kolom." };
+    const system = bahasaAwal(body) + "Kamu asisten kerja dan konten yang praktis. " +
+      INSTRUKSI_KERJA[jenis] +
+      " Hasilkan teks yang siap disalin dan dipakai. Jangan mengarang fakta yang tidak diberikan pengguna." +
+      PLAIN + bahasaAkhir(body);
+    const hasil = await askAI(system,
+      "Kebutuhan/judul: " + (a || "-") + "\nDetail/isi: " + (b || "-") +
+      "\nPilihan tambahan: " + (c || "-"), body);
+    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
+  }
+
+  if (action === "buatUjian") {
+    const subject = clean(body.subject, 60) || "Umum";
+    const level = clean(body.level, 30) || "SMA";
+    const jumlah = [5, 10, 15].includes(Number(body.jumlah)) ? Number(body.jumlah) : 10;
+    const system = bahasaAwal(body) + "Kamu pembuat soal ujian " + subject + " tingkat " + level + ". " +
+      "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
+      '[{"soal":"...","pilihan":["A","B","C","D"],"jawaban":0,"pembahasan":"singkat"}] ' +
+      "jawaban adalah indeks 0-3 pilihan yang benar. Soal bervariasi dari mudah ke sulit, " +
+      "hanya satu jawaban benar, pengecoh masuk akal. Isi soal, pilihan, dan pembahasan mengikuti bahasa jawaban wajib di atas." + bahasaAkhir(body);
+    const hasil = await askAI(system, "Buat " + jumlah + " soal ujian " + subject + " tingkat " + level + ".", body);
+    const match = hasil.text.match(/\[[\s\S]*\]/);
+    if (!match) throw { status: 502, message: "AI tidak mengembalikan soal ujian yang valid. Coba lagi." };
+    let soal;
+    try { soal = JSON.parse(match[0]); }
+    catch { throw { status: 502, message: "AI tidak mengembalikan soal ujian yang valid. Coba lagi." }; }
+    soal = (Array.isArray(soal) ? soal : [])
+      .map((q) => ({ soal: clean(q.soal, 600),
+        pilihan: (Array.isArray(q.pilihan) ? q.pilihan : []).slice(0, 4).map((x) => clean(x, 300)),
+        jawaban: Math.max(0, Math.min(3, Number(q.jawaban) || 0)),
+        pembahasan: clean(q.pembahasan, 600) }))
+      .filter((q) => q.soal && q.pilihan.length === 4 && q.pilihan.every(Boolean))
+      .slice(0, jumlah);
+    if (!soal.length) throw { status: 502, message: "AI tidak mengembalikan soal ujian yang valid. Coba lagi." };
+    return { soal, provider: hasil.provider, note: hasil.note };
+  }
+
+  if (action === "peringkatGlobal") {
+    if (!USE_UPSTASH) return { tersedia: false, daftar: [] };
+    const key = "ab:peringkat:global";
+    if (body.mode === "kirim") {
+      const nama = clean(body.nama, 40) || "Pengguna Xuexi";
+      const skor = Math.max(0, Math.min(10000, Number(body.skor) || 0));
+      const jenis = clean(body.jenis, 40) || "Kuis";
+      const daftar = (await storeGet(key)) || [];
+      daftar.push({ nama, skor, jenis, tanggal: new Date().toISOString().slice(0, 10) });
+      daftar.sort((a, b) => b.skor - a.skor);
+      const simpan = daftar.slice(0, 100);
+      await storeSet(key, simpan);
+      return { tersedia: true, daftar: simpan.slice(0, 20) };
+    }
+    const daftar = (await storeGet(key)) || [];
+    return { tersedia: true, daftar: daftar.slice(0, 20) };
+  }
+
+  if (action === "kamusMandarin") {
+    const kata = clean(body.kata, 60);
+    if (!kata) throw { status: 400, message: "Tulis kata yang mau dicari dulu ya." };
+    const system = bahasaAwal(body) + "Kamu kamus Mandarin untuk pelajar. Pengguna mencari kata: " + kata + ". " +
+      "Balas HANYA JSON valid tanpa teks lain berbentuk: " +
+      '{"hanzi":"...","pinyin":"...","arti":"...","contoh":"kalimat Mandarin","contohArti":"arti contoh dalam bahasa jawaban wajib"} ' +
+      "hanzi memakai aksara sederhana, pinyin memakai tanda nada, arti dan contohArti singkat dan jelas dalam bahasa jawaban wajib di atas (bukan bahasa Indonesia kecuali itu bahasa wajibnya), " +
+      "contoh kalimat sederhana yang memakai kata itu. Bila kata yang dicari bukan kata Mandarin/Indonesia yang dikenal, " +
+      "tetap beri padanan Mandarin terdekatnya." + bahasaAkhir(body);
+    const hasil = await askAI(system, "Cari kata: " + kata, body);
+    const match = hasil.text.match(/\{[\s\S]*\}/);
+    if (!match) throw { status: 502, message: "AI tidak mengembalikan hasil kamus yang valid. Coba lagi." };
+    let k;
+    try { k = JSON.parse(match[0]); }
+    catch { throw { status: 502, message: "AI tidak mengembalikan hasil kamus yang valid. Coba lagi." }; }
+    const hanzi = clean(k.hanzi, 40), pinyin = clean(k.pinyin, 80), arti = clean(k.arti, 200);
+    if (!hanzi || !arti) throw { status: 502, message: "AI tidak mengembalikan hasil kamus yang valid. Coba lagi." };
+    return { hanzi, pinyin, arti, contoh: clean(k.contoh, 200),
+      contohArti: clean(k.contohArti, 200), provider: hasil.provider, note: hasil.note };
+  }
+
+  if (action === "terjemahFoto") {
+    const system = bahasaAwal(body) +
+      "Kamu penerjemah foto untuk pelajar. Baca semua tulisan di gambar dengan teliti, kenali bahasanya " +
+      "(Mandarin, Inggris, atau bahasa lain), lalu terjemahkan ke bahasa jawaban wajib. " +
+      "Format jawaban: baris 'Teks terbaca:' lalu tulisan aslinya persis, baris kosong, " +
+      "lalu 'Terjemahan:' lalu hasil terjemahannya (judul-judul itu diterjemahkan ke bahasa jawaban wajib). " +
+      "Bila tulisannya Mandarin, tambahkan baris 'Pinyin:' berisi pinyin bertanda nada dari teks aslinya. " +
+      "Bila bahasa tulisan sama dengan bahasa jawaban wajib, tetap tampilkan teks terbaca lalu jelaskan arti kata-kata sulitnya secara singkat. " +
+      "Kalau gambar buram atau tidak ada tulisan yang terbaca, katakan terus terang dan minta foto yang lebih jelas, jangan mengarang." +
+      PLAIN + bahasaAkhir(body);
+    const hasil = await askAIVision(system,
+      "Tolong baca tulisan di foto ini dan terjemahkan.", body.image, body);
+    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
+  }
+
+  if (action === "ceritaLanjut") {
+    const hanzi = clean(body.hanzi, 500);
+    const pilihan = clean(body.pilihan, 200);
+    if (!hanzi) throw { status: 400, message: "Cerita sebelumnya kosong." };
+    const system = bahasaAwal(body) +
+      "Kamu penulis cerita interaktif Mandarin untuk pelajar pemula (HSK 1-2). " +
+      "Lanjutkan cerita dari bab sebelumnya" + (pilihan ? " mengikuti pilihan pembaca: " + pilihan : "") + ". " +
+      "Balas HANYA JSON valid tanpa teks lain berbentuk: " +
+      '{"hanzi":"2-3 kalimat Mandarin sederhana","pinyin":"pinyin bertanda nada","arti":"arti dalam bahasa jawaban wajib","pilihan":["pilihan 1 (arti singkat)","pilihan 2 (arti singkat)"]} ' +
+      "hanzi memakai aksara sederhana dan kosakata mudah, arti dan pilihan mengikuti bahasa jawaban wajib di atas." +
+      bahasaAkhir(body);
+    const hasil = await askAI(system, "Bab sebelumnya:\n" + hanzi, body);
+    const match = hasil.text.match(/\{[\s\S]*\}/);
+    if (!match) throw { status: 502, message: "AI tidak mengembalikan bab cerita yang valid. Coba lagi." };
+    let c;
+    try { c = JSON.parse(match[0]); }
+    catch { throw { status: 502, message: "AI tidak mengembalikan bab cerita yang valid. Coba lagi." }; }
+    const hanziBaru = clean(c.hanzi, 500);
+    if (!hanziBaru) throw { status: 502, message: "AI tidak mengembalikan bab cerita yang valid. Coba lagi." };
+    const pilihanBaru = (Array.isArray(c.pilihan) ? c.pilihan : [])
+      .map((x) => clean(x, 120)).filter(Boolean).slice(0, 3);
+    return { hanzi: hanziBaru, pinyin: clean(c.pinyin, 600), arti: clean(c.arti, 600),
+      pilihan: pilihanBaru, provider: hasil.provider, note: hasil.note };
+  }
+
+
+  if (action === "buatPosterAI") {
+    // Mode "AI bikinin lengkap": pengguna cukup menulis tema/tujuan, AI
+    // mengisi semua teks poster + memilih gaya, DAN wajib menjelaskan
+    // kenapa judul/teks/gaya itu dipilih, maksud tiap bagian, cara
+    // memakai, dan tips perbaikan. Hasil tanpa penjelasan tidak boleh
+    // lolos: bagian penjelasan yang kosong dilengkapi server.
+    const GAYA_POSTER = ["pengumuman", "lomba", "jadwal", "motivasi", "acara",
+      "promo", "minimalis", "ramai", "elegan", "pastel", "retro", "corporate",
+      "islami", "natal", "edukasi", "umkm"];
+    const NAMA_GAYA_POSTER = { pengumuman: "Pengumuman", lomba: "Lomba",
+      jadwal: "Jadwal", motivasi: "Motivasi", acara: "Acara", promo: "Promo",
+      minimalis: "Minimalis", ramai: "Ramai Warna", elegan: "Elegan Gelap",
+      pastel: "Pastel Lucu", retro: "Retro", corporate: "Corporate",
+      islami: "Islami", natal: "Natal/Event", edukasi: "Edukasi",
+      umkm: "Promo UMKM" };
+    const tema = clean(body.tema, 600);
+    if (!tema)
+      throw { status: 400, message: "Tulis tema atau tujuan posternya dulu ya, contoh: lomba futsal antar kelas hari Sabtu." };
+    const gayaPilihan = GAYA_POSTER.includes(clean(body.gaya, 30)) ? clean(body.gaya, 30) : "";
+    const UKURAN_POSTER = ["persegi", "potret", "story", "lebar", "a4"];
+    const ukuranPilihan = UKURAN_POSTER.includes(clean(body.ukuran, 20)) ? clean(body.ukuran, 20) : "";
+    const warnaPilihan = clean(body.warnaDominan, 40);
+    const detailTambahan = clean(body.detail, 300);
+    const system = bahasaAwal(body) +
+      "Kamu desainer poster sekaligus penjelasnya untuk orang awam. Pengguna hanya memberi tema/tujuan; " +
+      "kamu buatkan posternya SECARA LENGKAP dan WAJIB sertakan penjelasannya. Jangan hasil doang tanpa penjelasan. " +
+      "Judul maksimal 6 kata, besar dan langsung menarik perhatian. Subjudul satu kalimat pendek. " +
+      "Isi 2-4 baris singkat (pisahkan baris dengan \\n), jangan dinding teks. Ajakan satu kalimat tindakan yang jelas " +
+      "(mis. daftar sekarang, hubungi..., datang ya). Detail berisi tanggal/tempat/kontak bila disebut pengguna; " +
+      "bila tidak disebut, tulis ajakan waktu yang wajar tanpa mengarang tanggal, alamat, harga, atau nomor kontak. " +
+      (gayaPilihan ? "Gaya poster WAJIB pakai: " + gayaPilihan + ". "
+        : "Pilih gaya poster paling cocok dari daftar ini: " + GAYA_POSTER.join(", ") + ". ") +
+      (warnaPilihan ? "Warna dominan yang diminta pengguna: " + warnaPilihan + ". "
+        : "Pilih warna dominan yang cocok dengan tema dan sebutkan namanya. ") +
+      "PENJELASAN WAJIB LENGKAP, semua bagian terisi dengan bahasa sederhana: kenapaJudul (kenapa judul itu dipilih), " +
+      "kenapaTeks (kenapa subjudul, isi, dan ajakan ditulis begitu), kenapaGayaWarna (kenapa gaya dan warna itu cocok), " +
+      "maksudBagian (maksud tiap bagian poster: judul, subjudul, isi, ajakan, detail), " +
+      "caraPakai (langkah memakai/menyebarkan poster ini), tips (tips memperbaiki poster ini bila mau diubah). " +
+      "Balas HANYA JSON valid tanpa teks lain berbentuk: " +
+      '{"judul":"...","subjudul":"...","isi":"baris 1\\nbaris 2","ajakan":"...","detail":"...",' +
+      '"gaya":"satu id gaya dari daftar","ukuran":"persegi|potret|story|lebar|a4","warnaDominan":"nama warna",' +
+      '"penjelasan":{"kenapaJudul":"...","kenapaTeks":"...","kenapaGayaWarna":"...",' +
+      '"maksudBagian":[{"bagian":"Judul","maksud":"..."}],' +
+      '"caraPakai":["langkah 1","langkah 2"],"tips":["tips 1","tips 2"]}} ' +
+      "Semua teks poster dan penjelasan mengikuti bahasa jawaban wajib di atas." + bahasaAkhir(body);
+    const hasil = await askAI(system,
+      "Tema/tujuan poster: " + tema +
+      "\nGaya pilihan pengguna: " + (gayaPilihan || "bebas, AI pilihkan yang paling cocok") +
+      "\nUkuran pilihan pengguna: " + (ukuranPilihan || "bebas, AI pilihkan") +
+      "\nWarna dominan pilihan pengguna: " + (warnaPilihan || "bebas, AI pilihkan") +
+      "\nDetail tambahan (tanggal/tempat/kontak): " + (detailTambahan || "(tidak disebut)"),
+      body, { maxTokens: 2600 });
+    const match = hasil.text.match(/\{[\s\S]*\}/);
+    if (!match) throw { status: 502, message: "AI tidak mengembalikan poster yang valid. Coba lagi." };
+    let poster;
+    try { poster = JSON.parse(match[0]); }
+    catch { throw { status: 502, message: "AI tidak mengembalikan poster yang valid. Coba lagi." }; }
+    const judul = clean(poster.judul, 120);
+    if (!judul) throw { status: 502, message: "AI tidak mengembalikan poster yang valid. Coba lagi." };
+    const gaya = gayaPilihan ||
+      (GAYA_POSTER.includes(clean(poster.gaya, 30)) ? clean(poster.gaya, 30) : "pengumuman");
+    const ukuran = ukuranPilihan ||
+      (UKURAN_POSTER.includes(clean(poster.ukuran, 20)) ? clean(poster.ukuran, 20) : "persegi");
+    const subjudul = clean(poster.subjudul, 200);
+    const isi = clean(poster.isi, 600);
+    const ajakan = clean(poster.ajakan, 200);
+    const detail = clean(poster.detail, 200) || detailTambahan;
+    const warnaDominan = clean(poster.warnaDominan, 60) || warnaPilihan;
+    const pj = poster.penjelasan && typeof poster.penjelasan === "object" ? poster.penjelasan : {};
+    const daftarTeks = (x, maksItem, maksPanjang) => (Array.isArray(x) ? x : [])
+      .map((v) => clean(v, maksPanjang)).filter(Boolean).slice(0, maksItem);
+    let maksudBagian = (Array.isArray(pj.maksudBagian) ? pj.maksudBagian : [])
+      .map((m) => ({ bagian: clean(m && m.bagian, 60), maksud: clean(m && m.maksud, 400) }))
+      .filter((m) => m.bagian && m.maksud).slice(0, 8);
+    if (!maksudBagian.length) maksudBagian = [
+      { bagian: "Judul", maksud: "Bagian paling besar, tugasnya menghentikan mata orang dan menyampaikan inti poster: " + judul + "." },
+      { bagian: "Subjudul", maksud: "Menjelaskan judul dalam satu kalimat supaya orang langsung paham poster ini untuk siapa." },
+      { bagian: "Isi", maksud: "Detail penting yang perlu diketahui pembaca, ditulis singkat supaya cepat dibaca." },
+      { bagian: "Ajakan", maksud: "Memberi tahu pembaca harus melakukan apa setelah membaca poster ini." },
+      { bagian: "Detail", maksud: "Info praktis seperti waktu, tempat, atau kontak supaya orang bisa bertindak." },
+    ];
+    const penjelasan = {
+      kenapaJudul: clean(pj.kenapaJudul, 800) ||
+        "Judul \"" + judul + "\" dipilih karena singkat, langsung menyebut inti tema, dan gampang dibaca dari jauh.",
+      kenapaTeks: clean(pj.kenapaTeks, 1000) ||
+        "Subjudul, isi, dan ajakan ditulis pendek-pendek supaya poster enak dibaca sekilas: subjudul menjelaskan untuk siapa, isi memberi detail penting, ajakan memberi tahu langkah berikutnya.",
+      kenapaGayaWarna: clean(pj.kenapaGayaWarna, 800) ||
+        "Gaya " + (NAMA_GAYA_POSTER[gaya] || gaya) + (warnaDominan ? " dengan warna dominan " + warnaDominan : "") +
+        " dipilih karena suasananya cocok dengan tema poster ini dan teksnya tetap kontras terbaca.",
+      maksudBagian,
+      caraPakai: daftarTeks(pj.caraPakai, 6, 300).length ? daftarTeks(pj.caraPakai, 6, 300) : [
+        "Periksa lagi judul, tanggal, tempat, dan kontaknya, edit langsung di kolom teks bila ada yang kurang pas.",
+        "Unduh PNG-nya, lalu bagikan ke WhatsApp, media sosial, atau cetak dan tempel di tempat yang ramai dilewati orang.",
+        "Untuk story/status pakai ukuran Story, untuk feed pakai Persegi atau Potret, untuk dicetak pakai A4.",
+      ],
+      tips: daftarTeks(pj.tips, 6, 300).length ? daftarTeks(pj.tips, 6, 300) : [
+        "Jangan tambah teks terlalu banyak; poster yang bagus terbaca dalam 3 detik.",
+        "Pastikan tanggal, tempat, dan kontak benar sebelum disebar.",
+        "Kalau mau lebih menarik, tambah gambar latar yang sesuai tema, tapi jaga teks tetap terbaca.",
+      ],
+    };
+    return { judul, subjudul, isi, ajakan, detail, gaya, ukuran, warnaDominan,
+      penjelasan, provider: hasil.provider, note: hasil.note };
+  }
+
+  if (action === "buatPresentasi") {
+    // Mode lengkap: AI menyusun judul, outline, isi tiap slide, catatan
+    // pembicara tiap slide, penutup + tanya jawab, DAN wajib penjelasan:
+    // kenapa judul/tema dipilih, maksud tiap slide, cara menyampaikan,
+    // tips perbaikan. Penjelasan kosong dilengkapi server, tidak boleh
+    // hasil doang tanpa penjelasan.
+    const TEMA_SLIDE = ["teal", "minimalis", "corporate", "edukasi", "elegan",
+      "pastel", "retro", "teknologi", "alam", "hijau", "biru", "oranye", "gelap"];
+    const GAYA_BAHASA = { santai: "santai dan ramah seperti ngobrol dengan teman",
+      formal: "formal dan sopan untuk acara resmi/kantor",
+      akademik: "akademik dan runtut untuk tugas sekolah/kuliah, istilah dijelaskan",
+      anak: "sangat sederhana untuk anak-anak, kata pendek dan contoh sehari-hari" };
+    const judul = clean(body.judul, 120);
+    const topik = clean(body.topik, 2000);
+    if (!judul && !topik) throw { status: 400, message: "Tulis judul atau topik presentasinya dulu ya." };
+    const jumlah = [4, 5, 6, 8, 10, 12].includes(Number(body.jumlah)) ? Number(body.jumlah) : 6;
+    const temaPilihan = TEMA_SLIDE.includes(clean(body.tema, 30)) ? clean(body.tema, 30) : "";
+    const gayaBahasa = GAYA_BAHASA[clean(body.gayaBahasa, 20)] ? clean(body.gayaBahasa, 20) : "santai";
+    const system = bahasaAwal(body) +
+      "Kamu pembuat presentasi lengkap sekaligus penjelasnya. Buatkan presentasi SECARA LENGKAP dan WAJIB sertakan penjelasannya. " +
+      "Jangan hasil doang tanpa penjelasan. Susun tepat " + jumlah + " slide: slide pertama sampul (judul presentasi, poin kosong), " +
+      "slide terakhir penutup berisi kesimpulan dan ajakan tanya jawab, slide di tengah membahas topiknya berurutan dari dasar ke lanjutan. " +
+      "Tiap slide isi 3-5 poin singkat dan jelas, satu poin maksimal 12 kata. " +
+      "Gaya bahasa: " + GAYA_BAHASA[gayaBahasa] + ". " +
+      (temaPilihan ? "Tema slide WAJIB pakai: " + temaPilihan + ". "
+        : "Pilih tema slide paling cocok dari daftar ini: " + TEMA_SLIDE.join(", ") + ". ") +
+      "Buat juga outline (daftar urutan bahasan), dan catatan pembicara untuk SETIAP slide: maksud slide itu, " +
+      "apa yang diucapkan pembicara, dan contoh/penjelasan tambahan yang tidak muat di slide. " +
+      "PENJELASAN WAJIB LENGKAP: kenapaJudul (kenapa judul itu dipilih), kenapaTema (kenapa tema slide itu cocok), " +
+      "caraMenyampaikan (langkah menyampaikan presentasi ini dari pembuka sampai penutup), " +
+      "tips (tips memperbaiki/menyampaikan presentasi ini), tanyaJawab (contoh pertanyaan yang mungkin ditanya penonton + jawaban singkatnya). " +
+      "Balas HANYA JSON valid tanpa teks lain berbentuk: " +
+      '{"judul":"judul presentasi","subjudul":"satu kalimat pembuka","tema":"satu id tema dari daftar",' +
+      '"outline":["bahasan 1","bahasan 2"],' +
+      '"slides":[{"judul":"judul slide","poin":["poin 1","poin 2"],"catatan":"maksud slide + yang diucapkan pembicara"}],' +
+      '"penjelasan":{"kenapaJudul":"...","kenapaTema":"...",' +
+      '"caraMenyampaikan":["langkah 1","langkah 2"],"tips":["tips 1","tips 2"],' +
+      '"tanyaJawab":[{"tanya":"...","jawab":"..."}]}} ' +
+      "Semua isi dan penjelasan mengikuti bahasa jawaban wajib di atas." + bahasaAkhir(body);
+    const hasil = await askAI(system,
+      "Judul: " + (judul || "(bebas, AI buatkan)") + "\nTopik/poin utama: " + (topik || judul) +
+      "\nJumlah slide: " + jumlah + "\nTema pilihan pengguna: " + (temaPilihan || "bebas, AI pilihkan") +
+      "\nGaya bahasa: " + gayaBahasa, body, { maxTokens: 4200 });
+    const match = hasil.text.match(/\{[\s\S]*\}/);
+    if (!match) throw { status: 502, message: "AI tidak mengembalikan presentasi yang valid. Coba lagi." };
+    let pres;
+    try { pres = JSON.parse(match[0]); }
+    catch { throw { status: 502, message: "AI tidak mengembalikan presentasi yang valid. Coba lagi." }; }
+    const slides = (Array.isArray(pres.slides) ? pres.slides : [])
+      .map((sl) => ({ judul: clean(sl.judul, 120),
+        poin: (Array.isArray(sl.poin) ? sl.poin : []).map((x) => clean(x, 160)).filter(Boolean).slice(0, 6),
+        catatan: clean(sl.catatan, 900) }))
+      .filter((sl) => sl.judul)
+      .slice(0, 12);
+    if (slides.length < 2) throw { status: 502, message: "AI tidak mengembalikan presentasi yang valid. Coba lagi." };
+    // Catatan pembicara wajib ada di tiap slide.
+    slides.forEach((sl, i) => {
+      if (!sl.catatan) sl.catatan = i === 0
+        ? "Sampul: sapa penonton, sebutkan judul dan tujuan presentasi ini dalam satu-dua kalimat, lalu lanjut ke slide berikutnya."
+        : i === slides.length - 1
+        ? "Penutup: simpulkan poin terpenting presentasi ini, ucapkan terima kasih, lalu buka sesi tanya jawab."
+        : "Jelaskan poin-poin slide \"" + sl.judul + "\" satu per satu dengan contoh sederhana, jangan hanya membaca teks di slide.";
+    });
+    const judulAkhir = clean(pres.judul, 120) || judul || slides[0].judul;
+    const tema = temaPilihan ||
+      (TEMA_SLIDE.includes(clean(pres.tema, 30)) ? clean(pres.tema, 30) : "teal");
+    const daftarTeks = (x, maksItem, maksPanjang) => (Array.isArray(x) ? x : [])
+      .map((v) => clean(v, maksPanjang)).filter(Boolean).slice(0, maksItem);
+    const outline = daftarTeks(pres.outline, 12, 160).length
+      ? daftarTeks(pres.outline, 12, 160)
+      : slides.map((sl) => sl.judul);
+    const pj = pres.penjelasan && typeof pres.penjelasan === "object" ? pres.penjelasan : {};
+    let tanyaJawab = (Array.isArray(pj.tanyaJawab) ? pj.tanyaJawab : [])
+      .map((t) => ({ tanya: clean(t && t.tanya, 300), jawab: clean(t && t.jawab, 600) }))
+      .filter((t) => t.tanya && t.jawab).slice(0, 6);
+    if (!tanyaJawab.length) tanyaJawab = [
+      { tanya: "Apa inti terpenting dari presentasi ini?",
+        jawab: "Sebutkan satu kesimpulan utama dari slide penutup, lalu hubungkan dengan contoh yang paling dekat dengan penonton." },
+      { tanya: "Bisa beri contoh nyatanya?",
+        jawab: "Ambil satu contoh sehari-hari dari catatan pembicara di slide yang relevan dan jelaskan singkat." },
+    ];
+    const penjelasan = {
+      kenapaJudul: clean(pj.kenapaJudul, 800) ||
+        "Judul \"" + judulAkhir + "\" dipilih karena langsung menyebut topiknya dan membuat penonton tahu presentasi ini membahas apa.",
+      kenapaTema: clean(pj.kenapaTema, 800) ||
+        "Tema slide " + tema + " dipilih karena suasananya cocok dengan topik dan gaya bahasa " + gayaBahasa +
+        ", dan teksnya kontras sehingga enak dibaca dari jauh.",
+      maksudTiapSlide: slides.map((sl, i) => ({
+        slide: i + 1, judul: sl.judul, maksud: sl.catatan })),
+      caraMenyampaikan: daftarTeks(pj.caraMenyampaikan, 8, 400).length
+        ? daftarTeks(pj.caraMenyampaikan, 8, 400) : [
+          "Buka dengan sapaan dan sebutkan tujuan presentasi dalam satu kalimat.",
+          "Sampaikan tiap slide memakai catatan pembicara, jangan hanya membaca poin di slide.",
+          "Beri contoh sederhana di slide yang materinya berat, lalu cek penonton masih mengikuti.",
+          "Tutup dengan kesimpulan, terima kasih, dan buka tanya jawab.",
+        ],
+      tips: daftarTeks(pj.tips, 6, 300).length ? daftarTeks(pj.tips, 6, 300) : [
+        "Latihan sekali dengan suara keras sambil melihat catatan pembicara tiap slide.",
+        "Jangan menambah poin terlalu banyak di satu slide; satu slide satu ide utama.",
+        "Siapkan jawaban untuk pertanyaan di bagian tanya jawab sebelum tampil.",
+      ],
+      tanyaJawab,
+    };
+    return { judul: judulAkhir, subjudul: clean(pres.subjudul, 200), tema, gayaBahasa,
+      outline, slides, penjelasan, provider: hasil.provider, note: hasil.note };
+  }
+
+  if (action === "duelKuis") {
+    // Duel online butuh penyimpanan bersama; tanpa Upstash hanya bisa
+    // main lokal bergantian di satu perangkat (frontend yang menangani).
+    if (!USE_UPSTASH) return { tersedia: false };
+    const duelKey = (code) => "ab:duel:" + code;
+    const publikDuel = (d) => ({
+      code: d.code, subject: d.subject, status: d.status,
+      soal: d.soal.map((q) => d.status === "selesai"
+        ? q : { soal: q.soal, pilihan: q.pilihan }),
+      pemain: d.pemain.map((p) => ({ id: p.id, nama: p.nama, skor: p.skor,
+        benar: p.benar, terjawab: p.jawaban.length, selesai: p.selesai })),
+    });
+    if (body.mode === "status") return { tersedia: true };
+    if (body.mode === "buat") {
+      const subject = clean(body.subject, 60) || "Umum";
+      const jumlah = [5, 10].includes(Number(body.jumlah)) ? Number(body.jumlah) : 10;
+      const system = bahasaAwal(body) + "Kamu pembuat soal kuis duel " + subject + " untuk pelajar. " +
+        "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
+        '[{"soal":"...","pilihan":["A","B","C","D"],"jawaban":0,"pembahasan":"singkat"}] ' +
+        "jawaban adalah indeks 0-3 pilihan yang benar. Soal singkat, bervariasi, hanya satu jawaban benar, " +
+        "pengecoh masuk akal. Isi soal, pilihan, dan pembahasan mengikuti bahasa jawaban wajib di atas." +
+        bahasaAkhir(body);
+      const hasil = await askAI(system, "Buat " + jumlah + " soal kuis duel " + subject + ".", body);
+      const match = hasil.text.match(/\[[\s\S]*\]/);
+      if (!match) throw { status: 502, message: "AI tidak mengembalikan soal duel yang valid. Coba lagi." };
+      let soal;
+      try { soal = JSON.parse(match[0]); }
+      catch { throw { status: 502, message: "AI tidak mengembalikan soal duel yang valid. Coba lagi." }; }
+      soal = (Array.isArray(soal) ? soal : [])
+        .map((q) => ({ soal: clean(q.soal, 600),
+          pilihan: (Array.isArray(q.pilihan) ? q.pilihan : []).slice(0, 4).map((x) => clean(x, 300)),
+          jawaban: Math.max(0, Math.min(3, Number(q.jawaban) || 0)),
+          pembahasan: clean(q.pembahasan, 600) }))
+        .filter((q) => q.soal && q.pilihan.length === 4 && q.pilihan.every(Boolean))
+        .slice(0, jumlah);
+      if (!soal.length) throw { status: 502, message: "AI tidak mengembalikan soal duel yang valid. Coba lagi." };
+      let code = roomCode();
+      for (let i = 0; i < 5 && (await storeGet(duelKey(code))); i++) code = roomCode();
+      const pid = uid();
+      const duel = { code, subject, soal, status: "menunggu", createdAt: now(),
+        pemain: [{ id: pid, nama: clean(body.nama, 40) || "Pemain 1",
+          skor: 0, benar: 0, jawaban: [], selesai: false }] };
+      await storeSetEx(duelKey(code), duel, 2 * 60 * 60);
+      return { tersedia: true, code, pid, duel: publikDuel(duel) };
+    }
+    const code = clean(body.code, 10).toUpperCase();
+    const duel = code ? await storeGet(duelKey(code)) : null;
+    if (!duel) throw { status: 404, message: "Kode duel tidak ditemukan atau sudah kedaluwarsa. Cek lagi kodenya." };
+    if (body.mode === "gabung") {
+      if (duel.pemain.length >= 2)
+        throw { status: 409, message: "Duel ini sudah penuh (2 pemain)." };
+      const pid = uid();
+      let nama = clean(body.nama, 40) || "Pemain 2";
+      if (duel.pemain[0].nama.toLowerCase() === nama.toLowerCase()) nama += " 2";
+      duel.pemain.push({ id: pid, nama, skor: 0, benar: 0, jawaban: [], selesai: false });
+      duel.status = "main";
+      await storeSetEx(duelKey(code), duel, 2 * 60 * 60);
+      return { tersedia: true, code, pid, duel: publikDuel(duel) };
+    }
+    const pid = clean(body.pid, 60);
+    const saya = duel.pemain.find((p) => p.id === pid);
+    if (!saya) throw { status: 403, message: "Kamu bukan pemain duel ini." };
+    if (body.mode === "jawab") {
+      if (duel.status !== "main") throw { status: 409, message: "Duel belum mulai atau sudah selesai." };
+      const i = Number(body.i);
+      if (i !== saya.jawaban.length || i < 0 || i >= duel.soal.length)
+        throw { status: 409, message: "Soal ini sudah dijawab atau belum gilirannya." };
+      const pilihan = Math.max(0, Math.min(3, Number(body.pilihan) || 0));
+      const ms = Math.max(0, Math.min(60000, Number(body.ms) || 0));
+      const benar = pilihan === duel.soal[i].jawaban;
+      if (benar) {
+        saya.benar++;
+        saya.skor += 100 + Math.max(0, 50 - Math.floor(ms / 300));
+      }
+      saya.jawaban.push({ pilihan, benar, ms });
+      if (saya.jawaban.length >= duel.soal.length) saya.selesai = true;
+      if (duel.pemain.length === 2 && duel.pemain.every((p) => p.selesai))
+        duel.status = "selesai";
+      await storeSetEx(duelKey(code), duel, 2 * 60 * 60);
+      return { tersedia: true, duel: publikDuel(duel) };
+    }
+    return { tersedia: true, duel: publikDuel(duel) };
   }
 
   if (action === "createRoom") {
@@ -1109,13 +1750,13 @@ async function handle(body) {
         .filter((m) => m.type === "text")
         .map((m) => m.senderName + ": " + m.text)
         .join("\n");
-      const system =
+      const system = bahasaAwal(body) +
         "Kamu Tutor AI di grup diskusi belajar. Pelajaran grup: " + room.subject +
         ". Materi/tugas yang dibahas: " + (room.task || "-") +
         ". Jawab pertanyaan anggota dengan jelas dan ringkas, jawabanmu dibaca semua anggota grup. " +
         "Bimbing langkah demi langkah, jangan langsung kasih jawaban akhir untuk soal PR; cek pemahaman anggota dengan satu pertanyaan singkat bila cocok. " +
         "Kalau ada yang belum paham, jelaskan ulang dengan contoh yang berbeda." +
-        BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT + (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN;
+        STRUKTUR_PROMPT + (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN + bahasaAkhir(body);
       const autoDeep = deepOtomatis(body, text, room.subject);
       const systemDeep = autoDeep && !system.includes("berpikir mendalam")
         ? system + DEEP_PROMPT : system;
@@ -1215,11 +1856,12 @@ async function handle(body) {
       const recent = await listRange(msgsKey(code), -20, -1);
       const context = recent.filter((m) => m.type === "text").map((m) => m.senderName + ": " + m.text).join("\n");
       const system =
-        "Kamu pembuat soal kuis berbahasa Indonesia. Pelajaran: " + room.subject +
+        bahasaAwal(body) + "Kamu pembuat soal kuis. Pelajaran: " + room.subject +
         ". Materi grup: " + (room.task || topic) +
         ". Buat soal yang mengikuti pelajaran dan materi itu serta obrolan grup. " +
         "Balas HANYA JSON valid berbentuk array, tanpa teks lain: " +
-        '[{"text":"soal","options":["A","B","C","D"],"correct":0,"explanation":"pembahasan singkat"}]';
+        '[{"text":"soal","options":["A","B","C","D"],"correct":0,"explanation":"pembahasan singkat"}]' +
+        " Isi soal, pilihan, dan pembahasan mengikuti bahasa jawaban wajib di atas." + bahasaAkhir(body);
       const hasil = await askAI(system,
         "Buat " + count + " soal pilihan ganda tentang: " + topic +
         "\nObrolan grup terakhir:\n" + context, body);
@@ -1328,6 +1970,7 @@ async function handle(body) {
     return { closed: true };
   }
 
+
   throw { status: 400, message: "Aksi tidak dikenal: " + action };
 }
 
@@ -1340,11 +1983,16 @@ module.exports = async (req, res) => {
     try { body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); }
     catch { return fail(res, 400, "Body bukan JSON valid."); }
   }
+  const xff = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
+  body._ip = clean(Array.isArray(xff) ? xff[0] : String(xff || "").split(",")[0], 60) ||
+    clean(req.socket && req.socket.remoteAddress, 60);
   try {
     const data = await handle(body);
+    if (body._jatah) data.jatah = body._jatah;
     ok(res, data);
   } catch (e) {
-    if (e && e.status) fail(res, e.status, e.message);
+    if (e && e.status) fail(res, e.status, e.message,
+      e.jatah ? { jatah: e.jatah, jatahHabis: Boolean(e.jatahHabis) } : null);
     else fail(res, 500, "Server error: " + (e && e.message ? e.message : String(e)));
   }
 };
