@@ -179,7 +179,7 @@ async function askGroqVision(systemPrompt, userText, imageDataUrl, ownKey) {
   if (imageDataUrl.length > 1800000)
     throw { status: 413, message: "Gambar terlalu besar. Coba foto ulang dari jarak lebih dekat atau pakai gambar yang lebih kecil." };
   const key = groqKey(ownKey);
-  const model = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
+  const model = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
   let res;
   try {
     res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
