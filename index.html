@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aplikasi Belajar</title>
+<title>Xuexi 学</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0d9488">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Belajar">
+<meta name="apple-mobile-web-app-title" content="Xuexi">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <link rel="icon" type="image/png" href="/icons/icon-192.png">
 <style>
@@ -185,6 +185,7 @@
   .brand { display:flex; align-items:center; gap:10px; }
   .brand-mark { width:34px; height:34px; border-radius:12px; display:grid; place-items:center; color:#fff; font-weight:800;
     background:linear-gradient(135deg,var(--aksen),var(--aksen2)); box-shadow:0 6px 16px rgba(13,148,136,.4), inset 0 1px 0 rgba(255,255,255,.6); }
+  img.brand-mark { display:block; object-fit:cover; flex:none; }
   header h1 { font-size:18px; letter-spacing:-.02em; }
   .header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .header-actions > button { padding:7px 13px; font-size:13px; border-radius:999px; }
@@ -693,7 +694,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="brand-mark">B</span><h1>Aplikasi Belajar</h1></div>
+  <div class="brand"><img class="brand-mark" src="/icons/logo-xuexi.png" alt="Logo Xuexi 学"><h1>Xuexi 学</h1></div>
   <div class="header-actions">
     <button id="btnInstall" class="primary hidden" onclick="installApp()">Install</button>
     <button onclick="shareApp(false)">Bagikan</button>
@@ -2269,7 +2270,7 @@ function checkReminders() {
       const text = "Pengingat: " + s.title + " jam " + s.time + ".";
       $("reminder").textContent = text;
       $("reminder").classList.remove("hidden");
-      if ("Notification" in window && Notification.permission === "granted") new Notification("Aplikasi Belajar", { body: text });
+      if ("Notification" in window && Notification.permission === "granted") new Notification("Xuexi 学", { body: text });
     }
   }
 }
@@ -2343,12 +2344,12 @@ function copyCode() {
 }
 async function shareApp(withCode) {
   const link = location.origin + "/";
-  let text = "Aplikasi Belajar: " + link;
+  let text = "Xuexi 学: " + link;
   if (withCode && cur && cur.code) {
     text += "\nBuka linknya, klik Diskusi temen, terus gabung pakai kode: " + cur.code;
   }
   if (navigator.share) {
-    try { await navigator.share({ title: "Aplikasi Belajar", text }); return; }
+    try { await navigator.share({ title: "Xuexi 学", text }); return; }
     catch (e) { if (e && e.name === "AbortError") return; }
   }
   try {
