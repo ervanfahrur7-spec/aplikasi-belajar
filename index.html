@@ -1587,8 +1587,8 @@ async function onFotoSoal(input) {
   }
   $("btnFotoSoal").disabled = true;
   try {
-    const dataUrl = await resizeImage(file, 1280);
-    $("fotoPreview").innerHTML = '<img alt="Foto soal" src="' + dataUrl + '">';
+    const dataUrl = await resizeImage(file, 1024);
+    $("fotoPreview").innerHTML = ""; // foto tampil di gelembung chat, bukan di atas kolom tanya
     const note = $("tutorInput").value.trim();
     $("tutorInput").value = "";
     tutorHistory.push({ role: "user", text: note || "Foto soal", img: dataUrl });
