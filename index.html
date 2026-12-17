@@ -324,6 +324,9 @@
   .cek-baris input { width:19px; height:19px; margin-top:1px; accent-color:var(--aksen); flex:none; }
   .btn-deep { border-radius:999px; padding:8px 14px; font-size:13px; }
   .msg.menunggu { color:var(--teks2); font-style:italic; }
+  .badge-deep { display:inline-block; font-size:11px; font-weight:700; color:#0f766e;
+    background:rgba(20,184,166,.16); border:1px solid rgba(13,148,136,.35);
+    border-radius:999px; padding:2px 9px; margin:0 0 6px 8px; vertical-align:middle; }
   .titik-berpikir { display:inline-block; width:8px; height:8px; border-radius:50%;
     background:var(--aksen); margin-right:8px; animation:denyutBerpikir 1s ease-in-out infinite; }
   @keyframes denyutBerpikir { 0%,100% { opacity:.35; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
@@ -347,6 +350,18 @@
   .msg.tutor { border-bottom-left-radius:6px; }
   .msg img { border-radius:14px; margin-bottom:6px; }
   .msg .aksi button { border-radius:999px; padding:4px 11px; }
+  .jawaban { white-space:normal; line-height:1.65; font-size:15px; overflow-wrap:break-word; }
+  .jawaban p { margin:0 0 10px; }
+  .jawaban p:last-child { margin-bottom:0; }
+  .jawaban ol.langkah { margin:2px 0 12px; padding-left:24px; }
+  .jawaban ol.langkah li { margin:0 0 8px; padding-left:2px; }
+  .jawaban ol.langkah li:last-child { margin-bottom:0; }
+  .jawaban ul.poin { margin:2px 0 12px; padding-left:20px; }
+  .jawaban ul.poin li { margin:0 0 6px; }
+  .jawaban .judul-bagian { font-weight:800; color:#0f766e; margin:14px 0 6px; }
+  .jawaban .judul-bagian:first-child { margin-top:0; }
+  .jawaban .jawaban-akhir { background:rgba(20,184,166,.14); border:1px solid rgba(13,148,136,.35);
+    border-radius:14px; padding:10px 13px; font-weight:700; margin:12px 0 2px; }
 
   .composer { flex-direction:column; align-items:stretch; gap:10px; padding:12px; border-radius:24px;
     background:linear-gradient(160deg,rgba(255,255,255,.94),rgba(240,253,250,.86));
@@ -2042,16 +2057,48 @@ function bersihkanTeks(t) {
     .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "")
     .replace(/[{}]/g, "");
 }
+// Render jawaban tutor jadi paragraf/langkah rapi biar enak dibaca di HP.
+// Teks di-escape dulu, baru dibungkus elemen aman.
+function formatJawabanHtml(t) {
+  const baris = bersihkanTeks(t).split("\n");
+  let html = "", daftar = null;
+  const tutupDaftar = () => { if (daftar) { html += daftar === "ol" ? "</ol>" : "</ul>"; daftar = null; } };
+  for (const mentah of baris) {
+    const b = mentah.trim();
+    if (!b) { tutupDaftar(); continue; }
+    const langkah = b.match(/^(\d{1,2})[.)]\s+(.*)$/);
+    const poin = b.match(/^[-•]\s+(.*)$/);
+    if (/^(jawaban akhir|final answer|最终答案)\s*:/i.test(b)) {
+      tutupDaftar();
+      html += '<div class="jawaban-akhir">' + esc(b) + "</div>";
+    } else if (langkah) {
+      if (daftar !== "ol") { tutupDaftar(); html += '<ol class="langkah">'; daftar = "ol"; }
+      html += "<li>" + esc(langkah[2]) + "</li>";
+    } else if (poin) {
+      if (daftar !== "ul") { tutupDaftar(); html += '<ul class="poin">'; daftar = "ul"; }
+      html += "<li>" + esc(poin[1]) + "</li>";
+    } else if (b.length <= 45 && /[:：]$/.test(b)) {
+      tutupDaftar();
+      html += '<div class="judul-bagian">' + esc(b) + "</div>";
+    } else {
+      tutupDaftar();
+      html += "<p>" + esc(b) + "</p>";
+    }
+  }
+  tutupDaftar();
+  return '<div class="jawaban">' + html + "</div>";
+}
 function renderTutor(ikutBawah, pesanBaru) {
   $("view-tutor").classList.toggle("chat-kosong", !tutorHistory.length);
   $("tutorLog").innerHTML = tutorHistory.map((m, i) =>
     '<div class="msg ' + (m.role === "user" ? "me" : "tutor") + '">' +
-    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") + "</div>" +
+    '<div class="who">' + (m.role === "user" ? "Kamu" : "Tutor AI") +
+    (m.deepAuto ? '<span class="badge-deep">Berpikir mendalam otomatis</span>' : "") + "</div>" +
     (m.img ? '<img alt="Foto soal" src="' + m.img + '">' : "") +
     (m.imgAi ? '<div class="gambar-ai"><div class="gambar-loading"><span class="titik-berpikir"></span>Lagi membuat gambar...</div>' +
       '<img alt="Gambar buatan AI" data-gambar-ai="' + esc(m.imgAi) + '" data-idx="' + i + '" ' +
       'onload="this.parentNode.classList.add(\'siap\')"></div>' : "") +
-    esc(m.role === "user" ? m.text : bersihkanTeks(m.text)) +
+    (m.role === "user" ? esc(m.text) : formatJawabanHtml(m.text)) +
     (m.role !== "user"
       ? '<div class="aksi"><button onclick="saveNote(' + i + ')">Simpan ke catatan</button>' +
         '<button onclick="copyText(' + i + ')">Salin</button>' +
@@ -2093,7 +2140,7 @@ async function sendTutor(textOverride) {
       mode: $("tutorMode").value, message: text,
       history: chatTujuan.messages.slice(0, -1).slice(-30).map((h) => ({ role: h.role, text: h.text })),
     });
-    chatTujuan.messages.push({ role: "assistant", text: r.reply });
+    chatTujuan.messages.push({ role: "assistant", text: r.reply, deepAuto: Boolean(r.deepAuto) });
   } catch (e) {
     chatTujuan.messages.push({ role: "assistant", text: "Maaf, ada masalah: " + e.message });
   }
@@ -3629,7 +3676,7 @@ async function onFotoSoal(input) {
       subject: $("tutorSubject").value, level: $("tutorLevel").value,
       note, image: dataUrl,
     });
-    chatTujuan.messages.push({ role: "assistant", text: r.reply });
+    chatTujuan.messages.push({ role: "assistant", text: r.reply, deepAuto: Boolean(r.deepAuto) });
   } catch (e) {
     $("fotoErr").textContent = "Foto soal gagal: " + e.message;
     chatTujuan.messages.push({ role: "assistant", text: "Maaf, foto soalnya belum bisa kubaca: " + e.message });
@@ -5329,7 +5376,7 @@ const KAMUS_EN = {
   "Persegi": "Square", "Lebar 16:9": "Wide 16:9", "Tinggi 9:16": "Tall 9:16",
   "Unduh gambar": "Download image", "Coba lagi": "Try again",
   "Gambarnya gagal dibuat, layanannya lagi ramai.": "The image failed to generate, the service is busy.",
-  "Berpikir mendalam": "Deep thinking", "Kirim": "Send",
+  "Berpikir mendalam": "Deep thinking", "Berpikir mendalam otomatis": "Auto deep thinking", "Kirim": "Send",
   "Tulis pertanyaan atau materi yang mau dipelajari...": "Write a question or material to learn...",
   "Otak AI & kunci sendiri": "AI brain & your own key", "Atur otak AI": "Set up AI brain",
   "Otak AI yang dipakai": "AI brain in use", "Kunci Groq kamu": "Your Groq key",
@@ -5489,7 +5536,7 @@ const KAMUS_ZH = {
   "Persegi": "方形", "Lebar 16:9": "宽屏 16:9", "Tinggi 9:16": "竖屏 9:16",
   "Unduh gambar": "下载图片", "Coba lagi": "重试",
   "Gambarnya gagal dibuat, layanannya lagi ramai.": "图片生成失败，服务正忙。",
-  "Berpikir mendalam": "深度思考", "Kirim": "发送",
+  "Berpikir mendalam": "深度思考", "Berpikir mendalam otomatis": "自动深度思考", "Kirim": "发送",
   "Tulis pertanyaan atau materi yang mau dipelajari...": "写下你想学习的问题或内容……",
   "Otak AI & kunci sendiri": "AI 模型与你的密钥", "Atur otak AI": "设置 AI 模型",
   "Otak AI yang dipakai": "正在使用的 AI 模型", "Kunci Groq kamu": "你的 Groq 密钥",
