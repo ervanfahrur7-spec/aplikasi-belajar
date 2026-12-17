@@ -157,6 +157,45 @@ const aiProvider = (body) => (body && body.provider === "gemini" ? "gemini" : "g
 const aiDeep = (body) => Boolean(body && body.deep);
 const aiFallback = (body) => Boolean(body && body.fallbackGroq);
 
+// Deteksi soal sulit: otomatis pakai berpikir mendalam walau toggle mati,
+// supaya soal hitungan/pembuktian tidak dijawab asal cepat. Soal ringan
+// (sapaan, definisi singkat, hitungan sederhana) tetap mode biasa hemat kuota.
+const KATA_SULIT = /(integral|turunan|diferensial|limit fungsi|matriks|determinan|vektor|probabilitas|peluang|kombinasi|permutasi|logaritma|trigonometri|persamaan kuadrat|sistem persamaan|pembuktian|buktikan|induksi matematika|deret|barisan geometri|fungsi kuadrat|grafik fungsi|stoikiometri|mol |molaritas|redoks|oksidasi|elektrolisis|asam basa|ph larutan|kesetimbangan kimia|laju reaksi|momentum|impuls|hukum newton|energi kinetik|energi potensial|usaha dan energi|gerak parabola|gelombang|listrik dinamis|rangkaian listrik|hukum ohm|medan magnet|induksi elektromagnetik|termodinamika|fluida|tekanan hidrostatis|silogisme|logika proposisi|tabel kebenaran|algoritma|rekursi|integral|derivative|calculus|probability|stoichiometry|prove that|证明|积分|导数|概率|方程组)/i;
+const KATA_HITUNG = /(hitung|tentukan|carilah|selesaikan|berapa (besar|nilai|hasil|jumlah|kecepatan|gaya|massa|volume|luas|keliling)|diketahui|ditanya|solve|calculate|find the|求|计算)/i;
+function deteksiSoalSulit(teks, subject) {
+  const t = String(teks || "");
+  if (!t.trim()) return false;
+  let skor = 0;
+  if (KATA_SULIT.test(t)) skor += 3;
+  if (KATA_HITUNG.test(t)) skor += 1;
+  // Persamaan/ekspresi: ada variabel + operator + angka, atau banyak angka.
+  if (/[a-zA-Z]\s*[-+*/^=<>]/.test(t) && /\d/.test(t)) skor += 2;
+  if ((t.match(/\d+(?:[.,]\d+)?/g) || []).length >= 4) skor += 1;
+  if (/[=<>≤≥√π^]/.test(t) && /\d/.test(t)) skor += 1;
+  // Pelajaran hitungan + ada angka/persamaan cenderung butuh langkah teliti.
+  if (/(matematika|fisika|kimia|math|physics|chemistry)/i.test(subject || "") && /\d/.test(t)) skor += 1;
+  // Pertanyaan panjang / banyak bagian.
+  if (t.length > 600) skor += 2;
+  else if (t.length > 350) skor += 1;
+  if ((t.match(/\?/g) || []).length >= 3) skor += 1;
+  if (/\b(a|b|c|d)\)/i.test(t) && t.length > 200) skor += 1;
+  return skor >= 3;
+}
+// Nyalakan deep di body bila soal sulit dan toggle belum nyala.
+// Mengembalikan true bila deep otomatis yang dipakai (buat catatan/indikator).
+function deepOtomatis(body, teks, subject) {
+  if (aiDeep(body)) return false;
+  if (!deteksiSoalSulit(teks, subject)) return false;
+  body.deep = true;
+  body.deepAuto = true;
+  return true;
+}
+const CATATAN_DEEP_AUTO = {
+  id: "\n\nCatatan: soal ini terdeteksi sulit, jadi mode berpikir mendalam otomatis dipakai biar jawabannya lebih teliti.",
+  en: "\n\nNote: this question looked difficult, so deep-thinking mode was used automatically for a more careful answer.",
+  zh: "\n\n注：这道题看起来较难，已自动使用深度思考模式，以便回答更仔细。",
+};
+
 async function groqKey(ownKey, sessionToken) {
   const userKey = typeof ownKey === "string" ? ownKey.trim() : "";
   if (userKey && !/^gsk_[A-Za-z0-9_-]{20,200}$/.test(userKey)) {
@@ -409,11 +448,20 @@ const BAHASA_PROMPT = {
   zh: " 请用简体中文清楚、友好地回答，即使学生用印尼语提问。",
 };
 const STRUKTUR_PROMPT =
-  " Susun jawaban terstruktur: mulai dari inti jawaban atau konsep kuncinya dalam 1-2 kalimat, " +
-  "lalu langkah-langkah bernomor yang jelas beserta alasan tiap langkah, beri satu contoh konkret, " +
-  "sebutkan kesalahan umum yang sering terjadi bila relevan, dan akhiri dengan rangkuman singkat. " +
-  "Untuk soal hitungan, tunjukkan substitusi angkanya dan periksa kembali hasil akhir sebelum menjawab. " +
-  "Sesuaikan panjang jawaban dengan sulitnya pertanyaan: pertanyaan mudah dijawab singkat, jangan bertele-tele.";
+  " FORMAT JAWABAN (wajib, biar tidak bikin pusing): " +
+  "paragraf pendek saja, maksimal 2 kalimat per paragraf, lalu baris kosong antarparagraf. " +
+  "JANGAN membuat dinding teks panjang. Satu ide per paragraf. " +
+  "Kalau ada langkah pengerjaan, tulis langkah bernomor (1. 2. 3.), SATU langkah satu baris, " +
+  "tiap langkah singkat: apa yang dilakukan + hasil/rumusnya, alasan cukup sepotong kalimat. " +
+  "Pakai judul bagian singkat hanya bila jawaban panjang, contoh 'Cara mengerjakan:' atau 'Contoh:' di baris sendiri. " +
+  "Mulai langsung dari inti jawaban 1 kalimat, jangan basa-basi panjang. " +
+  "Contoh dan kesalahan umum cukup bila benar-benar membantu, masing-masing maksimal 2 kalimat. " +
+  "Untuk soal hitungan: tampilkan substitusi angka di langkahnya, lalu verifikasi diri sebelum final " +
+  "(substitusi balik atau cara lain, cek satuan dan kewajaran hasil; bila tidak cocok perbaiki dulu), " +
+  "tulis baris ceknya singkat, dan akhiri dengan baris terpisah 'Jawaban akhir: ...' (sesuaikan bahasa jawaban). " +
+  "Bahasa sederhana sesuai tingkat siswa, kalimat pendek, hindari istilah rumit tanpa penjelasan. " +
+  "Sesuaikan panjang dengan sulitnya soal: soal mudah cukup beberapa baris, jangan bertele-tele. " +
+  "Khusus mode kuis/latihan/flashcard, ikuti format mode itu dan tetap beri baris kosong antarsoal/kartu.";
 const DEEP_PROMPT =
   " Mode berpikir mendalam aktif: analisis soal dari beberapa sudut pandang sebelum menjawab, " +
   "pertimbangkan cara alternatif dan pilih yang paling mudah dipahami siswa, jelaskan kenapa cara itu bekerja, " +
@@ -794,10 +842,15 @@ function cleanReply(t) {
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/[{}]/g, "")
+    .replace(/^\s*\|?[-: ]+\|[-| :]+$/gm, "")
+    .replace(/^\s*\|(.*)\|\s*$/gm, (m, isi) => isi.split("|").map((x) => x.trim()).filter(Boolean).join(" - "))
+    .replace(/\s+(\d{1,2})\.\s+(?=[A-Z0-9])/g, "\n$1. ")
+    .replace(/\s*(Jawaban akhir|Final answer|最终答案)\s*:/gi, "\n\n$1:")
+    .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
-const PLAIN = " Tulis jawaban sebagai teks biasa yang bersih: JANGAN pakai LaTeX, tanda $, kode rumus, atau markdown seperti ** dan #. Tulis rumus dengan simbol biasa, contoh 7 × 8 = 56, pecahan ditulis 1/2, pangkat ditulis x^2.";
+const PLAIN = " Tulis jawaban sebagai teks biasa yang bersih: JANGAN pakai LaTeX, tanda $, kode rumus, tabel markdown, atau markdown seperti **, #, dan ---. Tulis rumus dengan simbol biasa, contoh 7 × 8 = 56, pecahan ditulis 1/2, pangkat ditulis x^2. Jangan pakai simbol aneh yang tidak perlu.";
 
 async function handle(body) {
   const action = body.action;
@@ -880,21 +933,36 @@ async function handle(body) {
     const subject = clean(body.subject, 60) || "Umum";
     const level = clean(body.level, 30) || "SMA";
     const mode = MODE_PROMPT[body.mode] ? body.mode : "jelaskan";
-    const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
-    const histText = history
-      .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") + clean(h.text, 1500))
-      .join("\n");
-    const system = tutorSystem(subject, level, mode, body) + PLAIN;
-    const user = (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") + clean(body.message, 4000);
     if (!clean(body.message, 10)) throw { status: 400, message: "Tulis dulu pertanyaannya." };
+    const autoDeep = deepOtomatis(body, body.message, subject);
+    // Konteks: 30 pesan terakhir, tapi tiap pesan dipotong dan total dibatasi
+    // supaya token tidak membengkak; pesan lama diringkas jadi daftar topik.
+    const semuaHistory = Array.isArray(body.history) ? body.history : [];
+    const history = semuaHistory.slice(-30);
+    let histText = history
+      .map((h) => (h.role === "user" ? "Siswa: " : "Tutor: ") + clean(h.text, 700))
+      .join("\n");
+    if (histText.length > 9000) histText = histText.slice(-9000);
+    const topikLama = semuaHistory.slice(0, -30)
+      .filter((h) => h.role === "user")
+      .map((h) => clean(h.text, 80)).filter(Boolean).slice(-6);
+    const ringkasTopik = topikLama.length
+      ? "Topik yang sudah dibahas sebelumnya di percakapan ini: " + topikLama.join("; ") + ".\n"
+      : "";
+    const system = tutorSystem(subject, level, mode, body) + PLAIN;
+    const user = ringkasTopik + (histText ? "Obrolan sebelumnya:\n" + histText + "\n\n" : "") +
+      "Pertanyaan siswa sekarang:\n" + clean(body.message, 4000);
     const hasil = await askAI(system, user, body);
-    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
+    return { reply: cleanReply(hasil.text) + hasil.note +
+      (autoDeep ? CATATAN_DEEP_AUTO[bahasaJawaban(body)] : ""),
+      provider: hasil.provider, deepAuto: autoDeep };
   }
 
   if (action === "fotoSoal") {
     const subject = clean(body.subject, 60) || "Umum";
     const level = clean(body.level, 30) || "SMA";
     const note = clean(body.note, 1000);
+    const autoDeep = deepOtomatis(body, note + " " + subject, subject);
     const system =
       "Kamu tutor belajar untuk siswa tingkat " + level +
       ", pelajaran " + subject + ". Baca soal pada gambar, tulis ulang bunyi soalnya secara singkat, " +
@@ -907,7 +975,9 @@ async function handle(body) {
       ? "Ini foto soalku. Catatan tambahan: " + note
       : "Ini foto soalku. Tolong baca dan bantu jawab langkah demi langkah.";
     const hasil = await askAIVision(system, user, body.image, body);
-    return { reply: cleanReply(hasil.text) + hasil.note, provider: hasil.provider };
+    return { reply: cleanReply(hasil.text) + hasil.note +
+      (autoDeep ? CATATAN_DEEP_AUTO[bahasaJawaban(body)] : ""),
+      provider: hasil.provider, deepAuto: autoDeep };
   }
 
   if (action === "buatFlashcard") {
@@ -1046,8 +1116,12 @@ async function handle(body) {
         "Bimbing langkah demi langkah, jangan langsung kasih jawaban akhir untuk soal PR; cek pemahaman anggota dengan satu pertanyaan singkat bila cocok. " +
         "Kalau ada yang belum paham, jelaskan ulang dengan contoh yang berbeda." +
         BAHASA_PROMPT[bahasaJawaban(body)] + STRUKTUR_PROMPT + (aiDeep(body) ? DEEP_PROMPT : "") + PLAIN;
-      const hasil = await askAI(system, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body);
-      const reply = cleanReply(hasil.text) + hasil.note;
+      const autoDeep = deepOtomatis(body, text, room.subject);
+      const systemDeep = autoDeep && !system.includes("berpikir mendalam")
+        ? system + DEEP_PROMPT : system;
+      const hasil = await askAI(systemDeep, "Obrolan grup terakhir:\n" + context + "\n\nPertanyaan: " + text, body);
+      const reply = cleanReply(hasil.text) + hasil.note +
+        (autoDeep ? CATATAN_DEEP_AUTO[bahasaJawaban(body)] : "");
       tutorMsg = await appendMessage(code, {
         type: "tutor", senderId: "tutor", senderName: "Tutor AI", text: reply,
       });
