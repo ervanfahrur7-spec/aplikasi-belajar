@@ -704,6 +704,15 @@
   .faq details { border-bottom:1px solid rgba(13,84,94,.08); padding:9px 0; }
   .faq summary { cursor:pointer; font-weight:600; font-size:14px; color:var(--teks); }
   .faq p { margin:6px 0 2px; font-size:13.5px; color:var(--teks2); line-height:1.5; }
+  /* ===== Masukan Konsumen ===== */
+  .masukan-chip { display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 2px; }
+  .masukan-chip button { padding:9px 14px; border-radius:999px; font-weight:600; }
+  .masukan-chip button.aktif { background:linear-gradient(135deg,#0d9488,#0891b2); color:#fff;
+    border-color:transparent; box-shadow:0 4px 14px rgba(13,148,136,.35); }
+  .masukan-bintang { display:flex; gap:4px; margin:2px 0; }
+  .masukan-bintang button { padding:4px 7px; font-size:26px; line-height:1; border:none;
+    background:transparent; box-shadow:none; color:rgba(13,84,94,.25); cursor:pointer; }
+  .masukan-bintang button.aktif { color:#f59e0b; }
 </style>
 </head>
 <body>
@@ -1174,6 +1183,9 @@ let swJalan = false, swMulai = 0, swTotal = 0, swTimer = null;
 let tmSisa = 0, tmTimer = null;
 let bantuanJenis = null; // "bug" | "fitur" | null
 let bantuanDraft = { judul: "", isi: "", nama: null, email: null };
+let masukanJenis = "masalah"; // "masalah" | "fitur" | "lainnya"
+let masukanRating = 0; // 0 = tidak diisi, 1-5 bintang
+let masukanDraft = { username: null, judul: "", isi: "" };
 // FAQ di atas juga: renderAkun awal memanggil bantuanHtml sebelum bagian bantuan di bawah.
 const FAQ_BANTUAN = [
   ["Kenapa harus masuk dengan Google?",
@@ -4397,6 +4409,7 @@ function bantuanHtml() {
     '<button type="button" id="btnBantuanFitur" class="' + (bantuanJenis === "fitur" ? "primary" : "") +
     '" onclick="bukaFormBantuan(\'fitur\')">Usulkan fitur</button></div>' +
     '<div id="bantuanFormBox">' + (bantuanJenis ? formBantuanHtml() : "") + '</div>' +
+    masukanHtml() +
     '<h4>Pertanyaan umum</h4><div class="faq">';
   FAQ_BANTUAN.forEach((f) => {
     h += '<details><summary>' + esc(f[0]) + '</summary><p>' + esc(f[1]) + '</p></details>';
@@ -4496,6 +4509,108 @@ function kirimBantuan() {
     "Aplikasi email dibuka. Kalau tidak terbuka, kirim manual ke ervanfahrur7@gmail.com ya.";
   window.location.href = link;
 }
+// ----- Masukan Konsumen: username + masalah/fitur -> email pengembang -----
+function masukanHtml() {
+  const username = masukanDraft.username !== null ? masukanDraft.username
+    : (akun && akun.user ? akun.user.name || "" : "");
+  const chip = (jenis, label) =>
+    '<button type="button" class="' + (masukanJenis === jenis ? "aktif" : "") +
+    '" aria-pressed="' + (masukanJenis === jenis) +
+    '" onclick="pilihJenisMasukan(\'' + jenis + '\')">' + label + '</button>';
+  let bintang = "";
+  for (let i = 1; i <= 5; i++) {
+    bintang += '<button type="button" class="' + (i <= masukanRating ? "aktif" : "") +
+      '" aria-label="Rating ' + i + ' bintang" aria-pressed="' + (i === masukanRating) +
+      '" onclick="pilihRatingMasukan(' + i + ')">★</button>';
+  }
+  return '<h4>Masukan Konsumen</h4>' +
+    '<p class="muted" style="margin:0 0 8px">Punya masalah, ide fitur, atau masukan lain? Tulis di sini, terkirim ke email pengembang.</p>' +
+    '<div class="bantuan-form" style="margin-top:0">' +
+    '<label for="masukanUsername">Username</label>' +
+    '<input id="masukanUsername" maxlength="60" value="' + esc(username) +
+    '" placeholder="Contoh: ervan123" oninput="simpanDraftMasukan()">' +
+    '<label>Jenis masukan</label>' +
+    '<div class="masukan-chip" id="masukanChip">' +
+    chip("masalah", "Masalah/Bug") + chip("fitur", "Usulan fitur") + chip("lainnya", "Lainnya") +
+    '</div>' +
+    '<label for="masukanJudul">Judul singkat</label>' +
+    '<input id="masukanJudul" maxlength="120" value="' + esc(masukanDraft.judul) +
+    '" placeholder="Contoh: Aplikasi terasa lambat" oninput="simpanDraftMasukan()">' +
+    '<label for="masukanIsi">Isi masukan</label>' +
+    '<textarea id="masukanIsi" maxlength="4000" placeholder="Ceritakan masalah atau fitur yang kamu mau..." oninput="simpanDraftMasukan()">' +
+    esc(masukanDraft.isi) + '</textarea>' +
+    '<label>Rating aplikasi (opsional)</label>' +
+    '<div class="masukan-bintang" id="masukanBintang">' + bintang + '</div>' +
+    '<p class="muted" style="margin:10px 0 0">Masukan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.</p>' +
+    '<div class="bantuan-aksi-form">' +
+    '<button type="button" class="primary" onclick="kirimMasukan()">Kirim masukan</button></div>' +
+    '<p class="bantuan-status" id="masukanStatus"></p></div>';
+}
+function simpanDraftMasukan() {
+  const ambil = (id) => { const el = $(id); return el ? el.value : ""; };
+  if (!$("masukanUsername")) return;
+  masukanDraft = { username: ambil("masukanUsername"),
+    judul: ambil("masukanJudul"), isi: ambil("masukanIsi") };
+}
+function pilihJenisMasukan(jenis) {
+  simpanDraftMasukan();
+  masukanJenis = ["masalah", "fitur", "lainnya"].includes(jenis) ? jenis : "masalah";
+  const chipBox = $("masukanChip");
+  if (chipBox) [...chipBox.children].forEach((b, i) => {
+    const aktif = ["masalah", "fitur", "lainnya"][i] === masukanJenis;
+    b.classList.toggle("aktif", aktif);
+    b.setAttribute("aria-pressed", aktif);
+  });
+}
+function pilihRatingMasukan(n) {
+  masukanRating = masukanRating === n ? 0 : n; // tap bintang yang sama = batalkan
+  const box = $("masukanBintang");
+  if (box) [...box.children].forEach((b, i) => {
+    b.classList.toggle("aktif", i < masukanRating);
+    b.setAttribute("aria-pressed", i + 1 === masukanRating);
+  });
+}
+function labelJenisMasukan(jenis) {
+  return { masalah: "Masalah/Bug", fitur: "Usulan fitur", lainnya: "Lainnya" }[jenis] || "Lainnya";
+}
+function buatMailtoMasukan(username, jenis, judul, isi, rating) {
+  const bahasa = { id: "Indonesia", en: "English", zh: "中文 (Mandarin)" }[bahasaApp()] || "Indonesia";
+  const subjek = "[Xuexi 学] Masukan konsumen (" + labelJenisMasukan(jenis) + "): " + judul;
+  const badan = [
+    "Halo, saya mau mengirim masukan konsumen untuk Xuexi 学.",
+    "",
+    "Username: " + username,
+    "Jenis masukan: " + labelJenisMasukan(jenis),
+    "Rating: " + (rating ? rating + "/5 bintang" : "-"),
+    "Judul: " + judul,
+    "Isi masukan:",
+    isi,
+    "",
+    "Versi aplikasi: Xuexi 学 1.6",
+    "Bahasa aplikasi: " + bahasa,
+    "Perangkat: " + (navigator.userAgent || "-"),
+  ].join("\n");
+  return "mailto:ervanfahrur7@gmail.com?subject=" + encodeURIComponent(subjek) +
+    "&body=" + encodeURIComponent(badan);
+}
+function kirimMasukan() {
+  simpanDraftMasukan();
+  const username = (masukanDraft.username || "").trim();
+  const judul = masukanDraft.judul.trim(), isi = masukanDraft.isi.trim();
+  const status = $("masukanStatus");
+  const gagal = (pesan, id) => {
+    if (status) status.textContent = pesan;
+    const el = $(id); if (el) el.focus();
+  };
+  if (!username) return gagal("Username-nya diisi dulu ya.", "masukanUsername");
+  if (!judul) return gagal("Judul singkatnya diisi dulu ya.", "masukanJudul");
+  if (!isi) return gagal("Isi masukannya diisi dulu ya, ceritakan detailnya.", "masukanIsi");
+  const link = buatMailtoMasukan(username, masukanJenis, judul, isi, masukanRating);
+  if (status) status.textContent =
+    "Aplikasi email dibuka. Kalau tidak terbuka, kirim manual ke ervanfahrur7@gmail.com ya.";
+  window.location.href = link;
+}
+
 function perbaruiTombolPlugin() {
   const ada = PLUGIN_DEF.some((p) => pluginAktif(p.id));
   const b = $("btnPluginChat");
@@ -4923,6 +5038,20 @@ const KAMUS_EN = {
   "Kategori": "Category", "Nilai": "Value", "Dari": "From", "Ke": "To",
   "Panjang": "Length", "Berat": "Weight", "Suhu": "Temperature",
   "Bantuan": "Help",
+  "Masukan Konsumen": "Consumer Feedback",
+  "Punya masalah, ide fitur, atau masukan lain? Tulis di sini, terkirim ke email pengembang.": "Have a problem, a feature idea, or other feedback? Write it here; it goes to the developer's email.",
+  "Username": "Username",
+  "Contoh: ervan123": "Example: ervan123",
+  "Jenis masukan": "Feedback type",
+  "Masalah/Bug": "Problem/Bug",
+  "Lainnya": "Other",
+  "Judul singkat": "Short title",
+  "Contoh: Aplikasi terasa lambat": "Example: The app feels slow",
+  "Isi masukan": "Your feedback",
+  "Ceritakan masalah atau fitur yang kamu mau...": "Tell us about the problem or the feature you want...",
+  "Rating aplikasi (opsional)": "App rating (optional)",
+  "Kirim masukan": "Send feedback",
+  "Masukan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "Your feedback is sent through your email app to ervanfahrur7@gmail.com. The subject and message are filled in automatically; just press send in your email app.",
   "Ada masalah atau ide fitur? Kirim ke pengembang lewat email.": "Found a problem or have a feature idea? Email the developer.",
   "Laporkan bug": "Report a bug",
   "Usulkan fitur": "Suggest a feature",
@@ -5059,6 +5188,20 @@ const KAMUS_ZH = {
   "Kategori": "类别", "Nilai": "数值", "Dari": "从", "Ke": "到",
   "Panjang": "长度", "Berat": "重量", "Suhu": "温度",
   "Bantuan": "帮助",
+  "Masukan Konsumen": "用户反馈",
+  "Punya masalah, ide fitur, atau masukan lain? Tulis di sini, terkirim ke email pengembang.": "有问题、功能想法或其他反馈？写在这里，会发送到开发者的邮箱。",
+  "Username": "用户名",
+  "Contoh: ervan123": "例如：ervan123",
+  "Jenis masukan": "反馈类型",
+  "Masalah/Bug": "问题/故障",
+  "Lainnya": "其他",
+  "Judul singkat": "简短标题",
+  "Contoh: Aplikasi terasa lambat": "例如：应用感觉很慢",
+  "Isi masukan": "反馈内容",
+  "Ceritakan masalah atau fitur yang kamu mau...": "请说明问题或你想要的功能……",
+  "Rating aplikasi (opsional)": "应用评分（可选）",
+  "Kirim masukan": "发送反馈",
+  "Masukan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "反馈将通过你的电子邮件应用发送到 ervanfahrur7@gmail.com。主题和内容已自动填写，只需在电子邮件应用中点击发送。",
   "Ada masalah atau ide fitur? Kirim ke pengembang lewat email.": "遇到问题或有功能建议？通过电子邮件发送给开发者。",
   "Laporkan bug": "报告问题",
   "Usulkan fitur": "建议新功能",
