@@ -654,7 +654,7 @@
   .set-baris .set-teks { flex:1; min-width:0; }
   .set-baris .set-teks strong { display:block; font-size:14px; }
   .set-baris .set-teks small { color:var(--teks2); font-size:12px; }
-  .seg-bahasa { display:flex; gap:6px; }
+  .seg-bahasa { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
   .seg-bahasa button { border-radius:999px; padding:7px 12px; font-size:13px; }
   .seg-bahasa button.aktif { background:linear-gradient(135deg,#0d9488,#0891b2); color:#fff; border-color:transparent; font-weight:700; }
   .saklar { position:relative; width:48px; height:28px; flex:none; }
@@ -4298,7 +4298,7 @@ if (!hashLoginDitangani && akun && akun.token) {
 // ---------- Pengaturan + Plugin + Bahasa ----------
 function pengaturanData() {
   const d = store.get("ab_pengaturan", null) || {};
-  return { bahasa: d.bahasa === "en" ? "en" : "id",
+  return { bahasa: ["en", "zh"].includes(d.bahasa) ? d.bahasa : "id",
     plugin: Object.assign({ poster: true }, d.plugin || {}),
     updatedAt: d.updatedAt || 0 };
 }
@@ -4315,7 +4315,7 @@ function setPlugin(id, nyala) {
   if (nyala) pluginTerbuka = id;
 }
 function setBahasa(b) {
-  const d = pengaturanData(); d.bahasa = b === "en" ? "en" : "id"; simpanPengaturan(d);
+  const d = pengaturanData(); d.bahasa = ["en", "zh"].includes(b) ? b : "id"; simpanPengaturan(d);
   renderAkun(); renderPlugin(); terapkanBahasa();
 }
 function setTargetHarian(v) {
@@ -4326,11 +4326,12 @@ function pengaturanHtml() {
   const d = pengaturanData();
   const tampilan = store.get("ab_tampilan", "polos");
   let h = '<div class="pengaturan"><h3>Pengaturan</h3>';
-  h += '<div class="set-baris"><div class="set-teks"><strong>Bahasa / Language</strong>' +
+  h += '<div class="set-baris"><div class="set-teks"><strong>Bahasa / Language / 语言</strong>' +
     '<small>Bahasa tampilan dan jawaban Tutor AI</small></div>' +
     '<div class="seg-bahasa">' +
     '<button class="' + (d.bahasa === "id" ? "aktif" : "") + '" onclick="setBahasa(\'id\')">Indonesia</button>' +
     '<button class="' + (d.bahasa === "en" ? "aktif" : "") + '" onclick="setBahasa(\'en\')">English</button>' +
+    '<button class="' + (d.bahasa === "zh" ? "aktif" : "") + '" onclick="setBahasa(\'zh\')">中文</button>' +
     '</div></div>';
   h += '<div class="set-baris"><div class="set-teks"><strong>Tampilan</strong>' +
     '<small>Polos yang tenang, atau Warna yang ceria</small></div>' +
@@ -4632,7 +4633,7 @@ function tmMulai() {
     if (tmSisa <= 0) {
       tmBerhenti();
       try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
-      alert(bahasaApp() === "en" ? "Time is up!" : "Waktunya habis!");
+      alert(bahasaApp() === "en" ? "Time is up!" : bahasaApp() === "zh" ? "时间到了！" : "Waktunya habis!");
     }
   }, 1000);
 }
@@ -4673,7 +4674,7 @@ function konvHitung() {
   el.textContent = nilai + " " + dari + " = " + (Math.round(hasil * 1e6) / 1e6) + " " + ke;
 }
 
-// ----- Bahasa UI (Indonesia / English) -----
+// ----- Bahasa UI (Indonesia / English / 中文) -----
 const KAMUS_EN = {
   "Bagikan": "Share", "Polos": "Plain", "Warna": "Color", "Masuk": "Sign in",
   "Tutup": "Close", "Keluar": "Sign out", "Akun": "Account", "Pengaturan": "Settings",
@@ -4682,6 +4683,20 @@ const KAMUS_EN = {
   "Impor riwayat chat": "Import chat history", "Pilih file .json / .txt": "Choose .json / .txt file",
   "Atau tempel teks chat": "Or paste chat text", "Baca teks tempelan": "Read pasted text",
   "Impor": "Import", "Halo, mau belajar apa hari ini?": "Hi, what do you want to learn today?",
+  "Selamat pagi, mau belajar apa hari ini?": "Good morning, what do you want to learn today?",
+  "Selamat siang, mau belajar apa hari ini?": "Good afternoon, what do you want to learn today?",
+  "Selamat sore, mau belajar apa hari ini?": "Good afternoon, what do you want to learn today?",
+  "Selamat malam, mau belajar apa hari ini?": "Good evening, what do you want to learn today?",
+  "Sedikit-sedikit lama-lama jadi bukit. Mulai dari satu pertanyaan dulu.":
+    "Small steps add up. Start with one question.",
+  "Belajar bareng temen biasanya lebih nempel. Coba buat ruang diskusi.":
+    "Learning with friends usually sticks better. Try creating a discussion room.",
+  "Bingung materi? Tanya tutor AI, minta dijelasin langkah demi langkah.":
+    "Confused by the material? Ask the AI tutor for a step-by-step explanation.",
+  "Uji pemahamanmu pakai mode kuis, atau adu cepat bareng grup.":
+    "Test your understanding with quiz mode, or race with your group.",
+  "Simpan jawaban yang penting ke Catatan biar gampang dibuka lagi.":
+    "Save important answers to Notes so they are easy to reopen.",
   "Tanya tutor AI, diskusi bareng temen, atau adu cepat kuis di grup.":
     "Ask the AI tutor, discuss with friends, or race quizzes in a group.",
   "Fotosintesis": "Photosynthesis", "Persamaan linear": "Linear equations",
@@ -4766,18 +4781,124 @@ const KAMUS_EN = {
   "Kategori": "Category", "Nilai": "Value", "Dari": "From", "Ke": "To",
   "Panjang": "Length", "Berat": "Weight", "Suhu": "Temperature",
 };
+const KAMUS_ZH = {
+  "Bagikan": "分享", "Polos": "简洁", "Warna": "彩色", "Masuk": "登录",
+  "Tutup": "关闭", "Keluar": "退出登录", "Akun": "账户", "Pengaturan": "设置",
+  "☰ Riwayat": "☰ 历史记录", "+ Chat baru": "+ 新对话", "Chat baru": "新对话",
+  "⬇ Impor chat Gemini/ChatGPT": "⬇ 导入 Gemini/ChatGPT 对话",
+  "Impor riwayat chat": "导入对话历史", "Pilih file .json / .txt": "选择 .json / .txt 文件",
+  "Atau tempel teks chat": "或粘贴对话文本", "Baca teks tempelan": "读取粘贴的文本",
+  "Impor": "导入", "Halo, mau belajar apa hari ini?": "你好，今天想学什么？",
+  "Selamat pagi, mau belajar apa hari ini?": "早上好，今天想学什么？",
+  "Selamat siang, mau belajar apa hari ini?": "中午好，今天想学什么？",
+  "Selamat sore, mau belajar apa hari ini?": "下午好，今天想学什么？",
+  "Selamat malam, mau belajar apa hari ini?": "晚上好，今天想学什么？",
+  "Sedikit-sedikit lama-lama jadi bukit. Mulai dari satu pertanyaan dulu.":
+    "积少成多。先从一个问题开始吧。",
+  "Belajar bareng temen biasanya lebih nempel. Coba buat ruang diskusi.":
+    "和朋友一起学习通常记得更牢。试试创建一个讨论室吧。",
+  "Bingung materi? Tanya tutor AI, minta dijelasin langkah demi langkah.":
+    "对学习内容感到困惑？问问 AI 导师，让它一步一步讲解。",
+  "Uji pemahamanmu pakai mode kuis, atau adu cepat bareng grup.":
+    "用测验模式检验你的理解，或和小组一起竞速答题。",
+  "Simpan jawaban yang penting ke Catatan biar gampang dibuka lagi.":
+    "把重要答案保存到笔记里，方便以后查看。",
+  "Tanya tutor AI, diskusi bareng temen, atau adu cepat kuis di grup.":
+    "向 AI 导师提问、和朋友讨论，或在小组里竞速答题。",
+  "Fotosintesis": "光合作用", "Persamaan linear": "线性方程",
+  "Kuis sejarah": "历史测验", "Grammar Inggris": "英语语法",
+  "Pelajaran": "科目", "Umum": "通用", "Matematika": "数学",
+  "Bahasa Indonesia": "印度尼西亚语", "Bahasa Inggris": "英语", "IPA": "科学",
+  "IPS": "社会科学", "Sejarah": "历史", "Tingkat": "年级",
+  "Kuliah": "大学", "Mode": "模式", "Jelaskan materi": "讲解内容",
+  "Bantu PR langkah demi langkah": "一步一步辅导作业",
+  "Kuis 5 soal": "5 道题测验", "Latihan soal": "练习题",
+  "Rangkum": "总结", "Kamera": "相机", "Galeri": "相册",
+  "Berpikir mendalam": "深度思考", "Kirim": "发送",
+  "Tulis pertanyaan atau materi yang mau dipelajari...": "写下你想学习的问题或内容……",
+  "Otak AI & kunci sendiri": "AI 模型与你的密钥", "Atur otak AI": "设置 AI 模型",
+  "Otak AI yang dipakai": "正在使用的 AI 模型", "Kunci Groq kamu": "你的 Groq 密钥",
+  "Simpan kunci Groq": "保存 Groq 密钥", "Hapus kunci Groq": "删除 Groq 密钥",
+  "Kunci Gemini kamu": "你的 Gemini 密钥", "Simpan kunci Gemini": "保存 Gemini 密钥",
+  "Hapus kunci Gemini": "删除 Gemini 密钥", "Hapus obrolan": "清空对话",
+  "Diskusi": "讨论", "Diskusi temen": "和朋友一起学习", "Buat ruang baru": "创建新房间",
+  "Nama kamu": "你的名字", "Nama ruang": "房间名称", "Tugas / materi yang dibahas": "作业 / 讨论内容",
+  "Buat ruang": "创建房间", "Gabung ruang temen": "加入朋友的房间",
+  "Kode undangan (6 karakter)": "邀请码（6 个字符）", "Gabung": "加入",
+  "Ruang saya": "我的房间", "Bagikan undangan": "分享邀请", "Salin kode": "复制邀请码",
+  "Kembali": "返回", "Kuis": "测验", "Telpon": "通话", "Anggota": "成员",
+  "Chat temen": "朋友聊天", "Tanya Tutor AI": "询问 AI 导师", "Layar kamu": "你的屏幕",
+  "Anggota ruang": "房间成员", "Pengaturan ruang": "房间设置",
+  "Tugas / materi": "作业 / 内容", "Simpan perubahan": "保存更改",
+  "Keluar ruang": "离开房间", "Hapus ruang": "删除房间",
+  "Flashcard hafalan": "记忆闪卡", "Buat set sendiri": "创建自己的闪卡组",
+  "Nama set": "闪卡组名称", "Sisi depan (pertanyaan/istilah)": "正面（问题/术语）",
+  "Sisi belakang (jawaban)": "背面（答案）", "Tambah kartu": "添加卡片",
+  "Simpan set": "保存闪卡组", "Dibuatkan Tutor AI": "由 AI 导师创建",
+  "Materi / topik": "内容 / 主题", "Jumlah kartu": "卡片数量",
+  "Buatkan flashcard": "创建闪卡", "Set flashcard saya": "我的闪卡组",
+  "Fokus": "专注", "Mode fokus": "专注模式", "Timer Pomodoro": "番茄钟",
+  "Durasi fokus": "专注时长", "15 menit": "15 分钟", "25 menit": "25 分钟",
+  "45 menit": "45 分钟", "Mulai fokus": "开始专注", "Jadwal": "日程",
+  "Jadwal belajar": "学习日程", "Judul": "标题", "Jenis": "类型",
+  "Tiap minggu": "每周", "Sekali (tugas/ulangan)": "一次（作业/考试）",
+  "Hari": "星期", "Senin": "星期一", "Selasa": "星期二", "Rabu": "星期三",
+  "Kamis": "星期四", "Jumat": "星期五", "Sabtu": "星期六", "Minggu": "星期日",
+  "Tanggal": "日期", "Jam": "时间", "Ingatkan (menit sebelumnya)": "提前提醒（分钟）",
+  "Tambah jadwal": "添加日程", "Impor jadwal": "导入日程",
+  "Atau tempel teks jadwal": "或粘贴日程文本", "Baca teks": "读取文本",
+  "Impor yang dipilih": "导入所选内容", "Hari ini": "今天", "Semua jadwal": "全部日程",
+  "Catatan": "笔记", "Catatan tersimpan": "已保存的笔记",
+  "Catatan tersimpan di perangkat ini saja.": "笔记仅保存在此设备上。",
+  "Cari catatan...": "搜索笔记……",
+  "Masuk dengan Google": "使用 Google 登录",
+  "Data tersinkron ke akunmu.": "你的数据已同步到账户。",
+  "Masuk biar data belajar dan kunci AI kamu nyambung di semua perangkat. Tanpa masuk juga tetap bisa dipakai.":
+    "登录后，你的学习数据和 AI 密钥可在所有设备间同步。不登录也可以使用。",
+  "Bahasa tampilan dan jawaban Tutor AI": "界面和 AI 导师回复的语言",
+  "Tampilan": "外观", "Polos yang tenang, atau Warna yang ceria": "沉稳的简洁风格，或活泼的彩色风格",
+  "Target belajar harian": "每日学习目标", "Menit per hari buat streak": "每天用于保持连续学习的分钟数",
+  "Aktifkan alat tambahan, lalu buka dari tombol Plugin di halaman Chat.":
+    "启用额外工具，然后从聊天页面的插件按钮打开。",
+  "Buka": "打开", "Pembuat Poster": "海报制作",
+  "Buat poster ala Canva, unduh PNG": "制作 Canva 风格海报，下载 PNG",
+  "Kalkulator": "计算器", "Kalkulator ilmiah sederhana": "简单科学计算器",
+  "Penghitung Kata": "字数统计", "Hitung kata, kalimat, karakter": "统计单词、句子和字符",
+  "Timer & Stopwatch": "计时器和秒表", "Hitung mundur dan stopwatch": "倒计时和秒表",
+  "Konverter Satuan": "单位换算", "Panjang, berat, suhu": "长度、重量、温度",
+  "Alat tambahan yang kamu aktifkan di Pengaturan profil. Semua jalan di perangkat ini.":
+    "你在个人资料设置中启用的额外工具。全部在此设备上运行。",
+  "Pilih template, edit teksnya, lalu unduh PNG. Semua di perangkat ini.":
+    "选择模板，编辑文字，然后下载 PNG。全部在此设备上完成。",
+  "Template": "模板", "Pengumuman": "公告", "Lomba": "比赛",
+  "Motivasi": "励志", "Acara": "活动", "Promo": "促销",
+  "Unduh PNG": "下载 PNG", "Ukuran poster": "海报尺寸",
+  "Persegi 1080×1080": "方形 1080×1080", "Story 1080×1920": "故事 1080×1920",
+  "Subjudul": "副标题", "Isi": "正文", "Tanggal / tempat": "日期 / 地点",
+  "Warna latar": "背景颜色", "Ukuran teks judul": "标题字号",
+  "Rata teks": "文字对齐", "Kiri": "左对齐", "Tengah": "居中", "Kanan": "右对齐",
+  "Gambar latar (opsional)": "背景图片（可选）",
+  "Hapus gambar latar": "删除背景图片",
+  "Tempel atau tulis teks di sini...": "在此粘贴或输入文本……",
+  "Kata": "单词", "Kalimat": "句子", "Karakter": "字符",
+  "Paragraf": "段落", "Perkiraan baca": "预计阅读时间",
+  "Jeda": "暂停", "Mulai": "开始", "Timer hitung mundur": "倒计时器",
+  "Menit": "分钟", "Mulai timer": "开始计时", "Berhenti": "停止",
+  "Kategori": "类别", "Nilai": "数值", "Dari": "从", "Ke": "到",
+  "Panjang": "长度", "Berat": "重量", "Suhu": "温度",
+};
 const teksAsli = new WeakMap();
 let bahasaObserver = null, bahasaTimer = null;
 function terjemahkanNode(root) {
-  const en = bahasaApp() === "en";
+  const kamus = bahasaApp() === "en" ? KAMUS_EN : bahasaApp() === "zh" ? KAMUS_ZH : null;
   const elemen = root.querySelectorAll(
     "header, nav.main, .chatbar, button, label, h1, h2, h3, h4, option, .hero p, .pengaturan small, .plugin-kartu small, #view-plugin p");
   const proses = (node) => {
     if (!teksAsli.has(node)) teksAsli.set(node, node.nodeValue);
     const asli = teksAsli.get(node);
     const kunci = asli.trim();
-    node.nodeValue = en && KAMUS_EN[kunci]
-      ? asli.replace(kunci, KAMUS_EN[kunci]) : asli;
+    node.nodeValue = kamus && kamus[kunci]
+      ? asli.replace(kunci, kamus[kunci]) : asli;
   };
   elemen.forEach((el) => {
     const jalan = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -4787,18 +4908,18 @@ function terjemahkanNode(root) {
       const kunciAsli = "data-asli-" + attr;
       if (!el.hasAttribute(kunciAsli)) el.setAttribute(kunciAsli, el.getAttribute(attr));
       const asli = el.getAttribute(kunciAsli);
-      el.setAttribute(attr, en && KAMUS_EN[asli.trim()] ? KAMUS_EN[asli.trim()] : asli);
+      el.setAttribute(attr, kamus && kamus[asli.trim()] ? kamus[asli.trim()] : asli);
     });
   });
   document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach((el) => {
     if (!el.hasAttribute("data-asli-placeholder"))
       el.setAttribute("data-asli-placeholder", el.getAttribute("placeholder"));
     const asli = el.getAttribute("data-asli-placeholder");
-    el.setAttribute("placeholder", en && KAMUS_EN[asli.trim()] ? KAMUS_EN[asli.trim()] : asli);
+    el.setAttribute("placeholder", kamus && kamus[asli.trim()] ? kamus[asli.trim()] : asli);
   });
 }
 function terapkanBahasa() {
-  document.documentElement.lang = bahasaApp() === "en" ? "en" : "id";
+  document.documentElement.lang = bahasaApp() === "en" ? "en" : bahasaApp() === "zh" ? "zh-CN" : "id";
   terjemahkanNode(document.body);
   if (!bahasaObserver && document.body) {
     bahasaObserver = new MutationObserver(() => {
