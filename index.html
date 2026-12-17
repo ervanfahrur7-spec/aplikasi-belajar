@@ -4900,7 +4900,7 @@ function formBantuanHtml() {
     '<input id="bantuanNama" maxlength="80" value="' + esc(nama) + '" oninput="simpanDraftBantuan()">' +
     '<label for="bantuanEmail">Email kamu (opsional)</label>' +
     '<input id="bantuanEmail" type="email" maxlength="120" value="' + esc(email) + '" oninput="simpanDraftBantuan()">' +
-    '<p class="muted" style="margin:10px 0 0">Laporan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.</p>' +
+    '<p class="muted" style="margin:10px 0 0">Laporan dikirim lewat aplikasi email kamu ke pengembang Xuexi. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.</p>' +
     '<div class="bantuan-aksi-form">' +
     '<button type="button" class="primary" onclick="kirimBantuan()">Kirim lewat email</button>' +
     '<button type="button" onclick="tutupFormBantuan()">Batal</button></div>' +
@@ -4969,7 +4969,7 @@ function kirimBantuan() {
   const link = buatMailtoBantuan(bantuanJenis, judul, isi,
     (bantuanDraft.nama || "").trim(), (bantuanDraft.email || "").trim());
   if (status) status.textContent =
-    "Aplikasi email dibuka. Kalau tidak terbuka, kirim manual ke ervanfahrur7@gmail.com ya.";
+    "Aplikasi email dibuka. Kalau tidak terbuka, coba lagi ya.";
   window.location.href = link;
 }
 // ----- Masukan Konsumen: username + masalah/fitur -> email pengembang -----
@@ -5004,7 +5004,7 @@ function masukanHtml() {
     esc(masukanDraft.isi) + '</textarea>' +
     '<label>Rating aplikasi (opsional)</label>' +
     '<div class="masukan-bintang" id="masukanBintang">' + bintang + '</div>' +
-    '<p class="muted" style="margin:10px 0 0">Masukan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.</p>' +
+    '<p class="muted" style="margin:10px 0 0">Masukan dikirim lewat aplikasi email kamu ke pengembang Xuexi. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.</p>' +
     '<div class="bantuan-aksi-form">' +
     '<button type="button" class="primary" onclick="kirimMasukan()">Kirim masukan</button></div>' +
     '<p class="bantuan-status" id="masukanStatus"></p></div>';
@@ -5070,7 +5070,7 @@ function kirimMasukan() {
   if (!isi) return gagal("Isi masukannya diisi dulu ya, ceritakan detailnya.", "masukanIsi");
   const link = buatMailtoMasukan(username, masukanJenis, judul, isi, masukanRating);
   if (status) status.textContent =
-    "Aplikasi email dibuka. Kalau tidak terbuka, kirim manual ke ervanfahrur7@gmail.com ya.";
+    "Aplikasi email dibuka. Kalau tidak terbuka, coba lagi ya.";
   window.location.href = link;
 }
 
@@ -5523,7 +5523,7 @@ const KAMUS_EN = {
   "Ceritakan masalah atau fitur yang kamu mau...": "Tell us about the problem or the feature you want...",
   "Rating aplikasi (opsional)": "App rating (optional)",
   "Kirim masukan": "Send feedback",
-  "Masukan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "Your feedback is sent through your email app to ervanfahrur7@gmail.com. The subject and message are filled in automatically; just press send in your email app.",
+  "Masukan dikirim lewat aplikasi email kamu ke pengembang Xuexi. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "Your feedback is sent through your email app to the Xuexi developer. The subject and message are filled in automatically; just press send in your email app.",
   "Ada masalah atau ide fitur? Kirim ke pengembang lewat email.": "Found a problem or have a feature idea? Email the developer.",
   "Laporkan bug": "Report a bug",
   "Usulkan fitur": "Suggest a feature",
@@ -5540,7 +5540,7 @@ const KAMUS_EN = {
   "Jelaskan fitur yang kamu mau dan manfaatnya...": "Describe the feature you want and how it would help...",
   "Kirim lewat email": "Send via email",
   "Batal": "Cancel",
-  "Laporan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "Your report is sent through your email app to ervanfahrur7@gmail.com. The subject and message are filled in automatically; just press send in your email app.",
+  "Laporan dikirim lewat aplikasi email kamu ke pengembang Xuexi. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "Your report is sent through your email app to the Xuexi developer. The subject and message are filled in automatically; just press send in your email app.",
   "Kenapa harus masuk dengan Google?": "Why sign in with Google?",
   "Masuk itu opsional. Kalau masuk, chat, flashcard, catatan, jadwal, streak, dan kunci AI kamu tersinkron ke semua perangkat. Tanpa masuk, data hanya tersimpan di perangkat ini.": "Signing in is optional. If you sign in, your chats, flashcards, notes, schedule, streak, and AI keys sync across devices. Without signing in, data stays on this device only.",
   "Streak belajar itu apa dan bagaimana cara menjaganya?": "What is a study streak and how do I keep it?",
@@ -5686,7 +5686,7 @@ const KAMUS_ZH = {
   "Ceritakan masalah atau fitur yang kamu mau...": "请说明问题或你想要的功能……",
   "Rating aplikasi (opsional)": "应用评分（可选）",
   "Kirim masukan": "发送反馈",
-  "Masukan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "反馈将通过你的电子邮件应用发送到 ervanfahrur7@gmail.com。主题和内容已自动填写，只需在电子邮件应用中点击发送。",
+  "Masukan dikirim lewat aplikasi email kamu ke pengembang Xuexi. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "反馈将通过你的电子邮件应用发送给 Xuexi 开发者。主题和内容已自动填写，只需在电子邮件应用中点击发送。",
   "Ada masalah atau ide fitur? Kirim ke pengembang lewat email.": "遇到问题或有功能建议？通过电子邮件发送给开发者。",
   "Laporkan bug": "报告问题",
   "Usulkan fitur": "建议新功能",
@@ -5703,7 +5703,7 @@ const KAMUS_ZH = {
   "Jelaskan fitur yang kamu mau dan manfaatnya...": "说明你想要的功能以及它的用途……",
   "Kirim lewat email": "通过电子邮件发送",
   "Batal": "取消",
-  "Laporan dikirim lewat aplikasi email kamu ke ervanfahrur7@gmail.com. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "报告将通过你的电子邮件应用发送到 ervanfahrur7@gmail.com。主题和内容已自动填写，只需在电子邮件应用中点击发送。",
+  "Laporan dikirim lewat aplikasi email kamu ke pengembang Xuexi. Subjek dan isinya sudah terisi otomatis, tinggal tekan kirim di aplikasi email.": "报告将通过你的电子邮件应用发送给 Xuexi 开发者。主题和内容已自动填写，只需在电子邮件应用中点击发送。",
   "Kenapa harus masuk dengan Google?": "为什么要用 Google 登录？",
   "Masuk itu opsional. Kalau masuk, chat, flashcard, catatan, jadwal, streak, dan kunci AI kamu tersinkron ke semua perangkat. Tanpa masuk, data hanya tersimpan di perangkat ini.": "登录是可选的。登录后，你的对话、闪卡、笔记、日程、连续学习记录和 AI 密钥会在所有设备间同步。不登录时，数据仅保存在此设备上。",
   "Streak belajar itu apa dan bagaimana cara menjaganya?": "什么是连续学习记录，如何保持？",
