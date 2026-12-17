@@ -206,10 +206,12 @@
     <div id="fotoPreview"></div>
     <div class="composer">
       <textarea id="tutorInput" rows="2" placeholder="Tulis pertanyaan atau materi yang mau dipelajari..."></textarea>
-      <button id="btnFotoSoal" onclick="pickFotoSoal()" title="Foto soal, dibaca Tutor AI">Foto soal</button>
+      <button id="btnFotoSoal" onclick="pickFotoSoal(true)" title="Foto soal pakai kamera, dibaca Tutor AI">Kamera</button>
+      <button onclick="pickFotoSoal(false)" title="Pilih gambar soal dari galeri">Galeri</button>
       <button class="primary" onclick="sendTutor()">Kirim</button>
     </div>
-    <input id="fotoSoalInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
+    <input id="fotoSoalInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onFotoSoal(this)">
+    <input id="fotoGaleriInput" type="file" accept="image/*" class="hidden" onchange="onFotoSoal(this)">
     <div id="fotoErr" class="err"></div>
     <p class="muted">Contoh: "Jelaskan fotosintesis", "Soal: 3x + 5 = 20, berapa x?", "Rangkum teks ini: ..."</p>
     <button onclick="clearTutor()">Hapus obrolan</button>
@@ -1560,7 +1562,7 @@ function quizRankHtml() {
 }
 
 // ---------- foto soal ----------
-function pickFotoSoal() { $("fotoErr").textContent = ""; $("fotoSoalInput").click(); }
+function pickFotoSoal(kamera) { $("fotoErr").textContent = ""; $(kamera ? "fotoSoalInput" : "fotoGaleriInput").click(); }
 async function onFotoSoal(input) {
   const file = input.files && input.files[0];
   input.value = "";
